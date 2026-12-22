@@ -7,6 +7,7 @@ import { level, solid, stars, MOVABLE } from './game/level1.js';
 import { cast, hold, ride, touches, atDoor, doorHidden, RIDE_STEP } from './game/world.js';
 import { Body, STEP, TUNE } from './game/physics.js';
 import { buildRoom } from './view/room.js';
+import { loadAssets } from './view/assets.js';
 import { makeInk, makeDoor, makeKey, makeWisp, makeParticles, makeBeam } from './view/wallart.js';
 import { ui } from './ui.js';
 
@@ -23,14 +24,17 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
 renderer.toneMapping = THREE.NeutralToneMapping;
 const camera = new THREE.PerspectiveCamera(40, 1, 1, 160);
-const room = buildRoom({ small });
+const assets = await loadAssets([...new Set(level.solids.flatMap((s) => (s.props ?? []).map((p) => p.model))), 'hanging_industrial_lamp'], ui.loading);
+const room = buildRoom({ small, assets, renderer });
 const { scene } = room;
 const ink = makeInk(), door = makeDoor(), wisp = makeWisp(), bits = makeParticles(), beam = makeBeam(small);
 scene.add(ink.mesh, door.mesh, wisp.mesh, bits.points, beam.dust);
 const keyArt = level.keys.map(makeKey);
 scene.add(beam.cone, ...keyArt.map((q) => q.mesh));
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: small ? 2 : 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 2 }));
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 0.65, 1.0);
+const bloomSize = bloom.setSize.bind(bloom);
+bloom.setSize = (w, h) => bloomSize(w / 2, h / 2); // a soft glow needs no detail
 composer.addPass(new RenderPass(scene, camera));
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -124,14 +128,14 @@ function moveRoom(dt) {
 }
 
 /* ---- dragging, along one axis per object ---- */
-const mid = (id) => { const b = solid(id).parts[0]; return { hw: b[1], y: (b[2] + b[3]) / 2, z: (b[4] + b[5]) / 2 }; };
+const mid = (id) => { const { size, at } = solid(id).props[0]; return { hw: size[0] / 2, y: size[1] - 0.12, z: at[2] }; };
 const slider = (id) => {
   const { hw, y, z } = mid(id);
   return { dir: new THREE.Vector3(1, 0, 0), at: () => [[now[id] - hw, y, z], [now[id] + hw, y, z]], base: () => new THREE.Vector3(0, y, z) };
 };
 const AXES = {
   ly: { dir: new THREE.Vector3(0, 1, 0), at: () => [[now.lx, now.ly - 0.2, level.lampZ], [now.lx, now.ly + 0.4, level.lampZ]], base: () => new THREE.Vector3(now.lx, 0, level.lampZ) },
-  book: slider('book'), stool: slider('stool'),
+  low: slider('low'), tall: slider('tall'),
 };
 const ray = new THREE.Raycaster(), v = new THREE.Vector3();
 const toScreen = (p) => { v.set(...p).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; };
@@ -246,9 +250,7 @@ function placeProps(t) {
   room.lamp.rotation.set(Math.sin(t * 0.9) * 0.006 * idle, 0, Math.sin(t * 0.7) * 0.011 * idle);
   room.head.position.y = -drop;
   room.cord.scale.y = drop - 0.5; room.cord.position.y = -(drop - 0.5) / 2;
-  room.book.position.x = now.book; room.stool.position.x = now.stool;
-  room.pendulum.rotation.z = calm ? 0 : Math.sin(t * 3.1) * 0.09;
-  room.minute.rotation.z = -t * 0.1;
+  room.low.position.x = now.low; room.tall.position.x = now.tall;
   room.scene.updateMatrixWorld();
   room.head.getWorldPosition(room.spot.position);
   const flick = calm ? 1 : 1 + 0.018 * Math.sin(t * 11.3) * Math.sin(t * 3.7) + 0.012 * Math.sin(t * 23);
@@ -258,7 +260,7 @@ function placeProps(t) {
   beam.du.lamp.value.copy(room.spot.position);
 }
 
-const ARROWS = room.arrows, pulse = { ly: 0, book: 0, stool: 0 };
+const ARROWS = room.arrows, pulse = { ly: 0, low: 0, tall: 0 };
 function placeArrows(t, dt) {
   ARROWS.ly.g.position.y = now.ly;
   for (const id in ARROWS) {
@@ -273,8 +275,7 @@ function placeArrows(t, dt) {
       const end = s < 0 ? now[id] - lo : hi - now[id];
       c.scale.setScalar((1 + pulse[id] * 0.35) * smoothstep(end, 0, 0.15) + 1e-3);
     }
-    if (id === 'ly') room.hotMats.ly.color.set('#e8553a').multiplyScalar(1 + pulse.ly * 0.35);
-    else room.hotMats[id].emissiveIntensity = 0.16 + pulse[id] * 0.4;
+    room.hot[id].emissiveIntensity = (id === 'ly' ? 0.5 : 0.3) + pulse[id] * 0.7;
   }
 }
 
@@ -389,13 +390,14 @@ function step(dt, draw = true) {
 
   // Furniture dissolves first, then the shadows set into ink
   const seen = 1 - smoothstep(k, 0.08, 0.62), set = smoothstep(k, 0.4, 1);
-  for (const m of room.faders) m.opacity = seen;
+  for (const m of room.faders) m.opacity = seen * (m.userData.base ?? 1);
+  room.glow.a.value = seen; room.moonbeam.visible = seen > 0.004;
   room.props.visible = seen > 0.004 || k < 1; room.side.visible = seen > 0.004;
   room.floor.material.opacity = 1 - smoothstep(k, 0.55, 0.98);
   ink.mesh.visible = k > 0.3; ink.u.set.value = set; ink.u.t.value = calm ? 0 : T;
   room.spot.shadow.intensity = 1 - smoothstep(k, 0.86, 1);
   room.wall.material.emissiveIntensity = set * 0.2;
-  room.ambient.intensity = lerp(0.85, 1.25, set);
+  room.ambient.intensity = lerp(1.1, 1.25, set);
   beam.u.a.value = beam.du.a.value = seen; beam.u.t.value = beam.du.t.value = T;
   beam.cone.visible = beam.dust.visible = seen > 0.004;
   door.u.t.value = T; 
@@ -406,8 +408,10 @@ function step(dt, draw = true) {
 }
 refresh();
 ui.keys(0);
-ui.hint('Drag anything red');
 resize(dprCap);
+step(0.016); // compile everything behind the loading screen
+ui.loaded();
+ui.hint('Drag anything red');
 requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) window.__sw = { want, body, level, renderer, step, toScreen, toggle, restart, solo(on) { paused = on; }, get now() { return now; }, get mode() { return mode; }, get state() { return state; }, get got() { return got; }, get turns() { return turns; }, get secs() { return secs; }, get grip() { return grip; }, get dpr() { return dpr; } };

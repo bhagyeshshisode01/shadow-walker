@@ -37,3 +37,28 @@ export function slab(s, a, b) {
   return hi > lo ? [lo, hi] : null;
 }
 
+
+export const LOW = 0.6; // table feet and the like, too close to the floor to be ground
+/** Merge touching intervals of one shadow, so a model's stacked pieces act as one solid. Sorts in place. */
+export function fuse(list) {
+  if (list.length < 2) return list.length && list[0][1] > LOW ? list : [];
+  list.sort((a, b) => a[0] - b[0]);
+  const out = [list[0]];
+  for (let i = 1; i < list.length; i++) {
+    const r = list[i], l = out[out.length - 1];
+    if (r[0] <= l[1] + 0.03) { if (r[1] > l[1]) l[1] = r[1]; } else out.push(r);
+  }
+  return out[0][1] > LOW ? out : out.slice(1);
+}
+/** Every shadow inside the slab a..b as [bottom, top, solid id]. Pieces of one solid sit together in polys. */
+export function column(polys, a, b) {
+  const out = []; let id = null, run = [];
+  const flush = () => { for (const r of fuse(run)) out.push(r); run = []; };
+  for (const s of polys) {
+    if (s.id !== id) { flush(); id = s.id; }
+    const r = slab(s, a, b);
+    if (r) { r.push(id); run.push(r); }
+  }
+  flush();
+  return out;
+}

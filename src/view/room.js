@@ -2,12 +2,14 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { level, solid } from '../game/level1.js';
-import { wood, planks, plaster, cover, rng } from './textures.js';
+import { stand } from './assets.js';
+import { wood, plaster, rug as rugArt, rng } from './textures.js';
 
 const VERMILION = '#e8553a';
 export const WALL_TOP = 13, EAVES = 7.6;
 
-export function buildRoom({ small }) {
+export function buildRoom({ small, assets, renderer }) {
+  const { tex } = assets;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#120e19');
   scene.fog = new THREE.Fog('#120e19', 26, 52);
@@ -17,6 +19,13 @@ export function buildRoom({ small }) {
   const mat = (o) => {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.75, alphaHash: true, ...o });
     faders.push(m);
+    return m;
+  };
+  // Adjusts a loaded model's material: joins the fade, optional paint
+  const real = (paint) => (m) => {
+    if (!m.transparent) m.alphaHash = true;
+    faders.push(m); m.userData.base = m.opacity;
+    if (paint) paint(m);
     return m;
   };
   const props = new THREE.Group();
@@ -30,17 +39,17 @@ export function buildRoom({ small }) {
   };
   const rbox = (w, h, d, r = 0.05) => new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
 
-  const oak = wood('#7b5138', '#2e1710', 1), walnut = wood('#5d3b2c', '#1e0f0c', 2), pale = wood('#a87a52', '#54301d', 4);
-  const turned = walnut.clone(); turned.rotation = Math.PI / 2; turned.repeat.set(1, 1); turned.needsUpdate = true;
-  const oakM = mat({ map: oak }), walnutM = mat({ map: walnut }), paleM = mat({ map: pale }), doorM = mat({ map: turned, roughness: 0.6 });
+  const walnut = wood('#5d3b2c', '#1e0f0c', 2), pale = wood('#a87a52', '#54301d', 4);
+  const walnutM = mat({ map: walnut }), paleM = mat({ map: pale });
   const brassM = mat({ color: '#d9a441', metalness: 0.55, roughness: 0.32, emissive: '#5a3a08', emissiveIntensity: 0.35 });
   const darkM = mat({ color: '#231a2b', roughness: 0.9 });
 
   /* ---- wall: a gable end framed in timber ---- */
   const wallTex = plaster();
   wallTex.repeat.set(1 / 22, 1 / WALL_TOP); wallTex.offset.x = 0.5; // one tile covers the whole gable
+  tex.wall_n.wrapS = tex.wall_n.wrapT = THREE.MirroredRepeatWrapping; tex.wall_n.repeat.set(1 / 3.1, 1 / 4.96);
   const gable = new THREE.Shape([[-11, 0], [11, 0], [11, EAVES], [0, WALL_TOP], [-11, EAVES]].map((p) => new THREE.Vector2(...p)));
-  const wall = new THREE.Mesh(new THREE.ShapeGeometry(gable), new THREE.MeshStandardMaterial({ map: wallTex, roughness: 1, emissive: '#ffe9c4', emissiveMap: wallTex, emissiveIntensity: 0 }));
+  const wall = new THREE.Mesh(new THREE.ShapeGeometry(gable), new THREE.MeshStandardMaterial({ map: wallTex, normalMap: tex.wall_n, normalScale: new THREE.Vector2(0.38, 0.38), color: '#fff0d6', roughness: 0.95, emissive: '#ffe4ba', emissiveMap: wallTex, emissiveIntensity: 0 }));
   wall.receiveShadow = true;
   scene.add(wall);
 
@@ -78,9 +87,8 @@ export function buildRoom({ small }) {
   win.add(ring, barH, barV);
 
   /* ---- floor and side wall ---- */
-  const floorTex = planks();
-  floorTex.repeat.set(3, 3);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.7, alphaHash: true }));
+  for (const t of [tex.floor, tex.floor_n, tex.floor_arm]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5, 3.75); }
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshStandardMaterial({ map: tex.floor, normalMap: tex.floor_n, roughnessMap: tex.floor_arm, aoMap: tex.floor_arm, color: '#e6b892', roughness: 0.72, alphaHash: true }));
   floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 15); floor.receiveShadow = true;
   scene.add(floor);
   // Seen only in 2D: the cut edge of the floor
@@ -90,62 +98,40 @@ export function buildRoom({ small }) {
   const skirt = new THREE.Mesh(rbox(22, 0.55, 0.12, 0.03), frameM);
   skirt.position.set(0, 0.27, 0.0); skirt.receiveShadow = true;
   scene.add(skirt);
-  const side = new THREE.Mesh(new THREE.PlaneGeometry(26, 9), mat({ map: walnut, color: '#c0aed6', roughness: 0.95 }));
+  const boards = [tex.floor, tex.floor_n].map((t) => { const c = t.clone(); c.repeat.set(3.4, 1.2); return c; });
+  const side = new THREE.Mesh(new THREE.PlaneGeometry(26, 9), mat({ map: boards[0], normalMap: boards[1], color: '#a88f8a', roughness: 0.9 }));
   side.rotation.y = Math.PI / 2; side.position.set(-11.4, 3.4, 13); side.receiveShadow = true;
   scene.add(side);
 
-  /* ---- cabinets, clock and shelf: outer sizes match the analytic boxes exactly ---- */
-  const knobGeo = new THREE.SphereGeometry(0.075, 14, 10);
-  const cabinet = ([x0, x1, , h, z0, z1], n, drawers) => {
-    const w = x1 - x0, depth = z1 - z0, f = depth / 2 - 0.09, pw = (w - 0.4) / n;
-    const g = new THREE.Group(); g.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); props.add(g);
-    mesh(rbox(w, 0.2, depth, 0.04), paleM, 0, h - 0.1, 0, g);
-    mesh(rbox(w - 0.08, h - 0.45, depth - 0.1), oakM, 0, h / 2 + 0.02, -0.05, g);
-    mesh(rbox(w, 0.24, depth, 0.04), walnutM, 0, 0.24, 0, g);
-    for (const s of [-1, 1]) mesh(new THREE.CylinderGeometry(0.13, 0.08, 0.16, 12), brassM, s * (w / 2 - 0.35), 0.08, 0, g);
-    const ph = h - 0.72, py = 0.4 + ph / 2;
-    for (let i = 0; i < n; i++) {
-      const x = -w / 2 + 0.2 + pw * (i + 0.5);
-      if (i === drawers) {
-        const k = Math.round(ph / 0.75), dh = ph / k;
-        for (let j = 0; j < k; j++) {
-          mesh(rbox(pw - 0.12, dh - 0.06, 0.12, 0.05), doorM, x, 0.4 + dh * (j + 0.5), f, g);
-          mesh(knobGeo, brassM, x, 0.4 + dh * (j + 0.5), f + 0.1, g);
-        }
-      } else {
-        mesh(rbox(pw - 0.12, ph, 0.1, 0.05), doorM, x, py, f, g);
-        mesh(rbox(pw - 0.46, ph - 0.42, 0.07, 0.03), oakM, x, py, f + 0.05, g);
-        mesh(knobGeo, brassM, x + (i % 2 ? -1 : 1) * (pw / 2 - 0.16), py, f + 0.09, g);
-      }
-    }
+  /* ---- furniture that stays put: real models, stood exactly where the level's shadows expect them ---- */
+  const blobTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 8, 64, 64, 64);
+    g.addColorStop(0, 'rgba(0,0,0,.85)'); g.addColorStop(0.5, 'rgba(0,0,0,.4)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(c);
+  })();
+  const contact = (x, z, w, d, parent = props, a = 0.8) => { // darkens the floor where something touches it
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: blobTex, color: '#000', transparent: true, depthWrite: false }));
+    m.material.userData.base = a; faders.push(m.material);
+    m.rotation.x = -Math.PI / 2; m.position.set(x, 0.045, z); m.renderOrder = 1;
+    parent.add(m);
   };
-  cabinet(solid('cabL').parts[0], 3, 1); cabinet(solid('cabR').parts[0], 4, 2);
+  const place = (p, paint, parent = props) => {
+    parent.add(stand(assets, p, real(paint)));
+    if (p.at[1] === 0) contact(p.at[0], p.at[2], p.size[0] * 1.45, p.size[2] * 2, parent);
+  };
+  const warm = (m) => {
+    if (m.transparent) { m.opacity = m.userData.base = 0.12; m.color.set('#fff'); return; } // the clock's glass
+    m.color.set('#ffdcb8').multiplyScalar(/Nightstand/.test(m.name) ? 2.2 : 1.45);
+  };
+  for (const s of level.solids) if (!s.move) for (const p of s.props ?? []) place(p, warm);
 
-  const [k0, k1, , kh, kz0, kz1] = solid('clock').parts[0], kw = k1 - k0, kd = kz1 - kz0;
-  const clock = new THREE.Group(); clock.position.set((k0 + k1) / 2, 0, (kz0 + kz1) / 2); props.add(clock);
-  mesh(rbox(kw, 0.7, kd, 0.05), walnutM, 0, 0.35, 0, clock);
-  mesh(rbox(kw - 0.06, kh - 2, kd - 0.12, 0.04), oakM, 0, 0.7 + (kh - 2) / 2, -0.02, clock);
-  mesh(rbox(kw, 1.24, kd, 0.05), walnutM, 0, kh - 0.72, 0, clock);
-  mesh(rbox(kw, 0.14, kd, 0.03), paleM, 0, kh - 0.07, 0, clock);
-  const dial = mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.04, 36), mat({ color: '#f1e2be', emissive: '#f3c35c', emissiveIntensity: 0.22 }), 0, kh - 0.7, kd / 2, clock, false);
-  dial.rotation.x = Math.PI / 2;
-  const rim = mesh(new THREE.TorusGeometry(0.31, 0.03, 10, 40), brassM, 0, kh - 0.7, kd / 2 + 0.02, clock, false);
-  const hand = (len, w) => { const p = new THREE.Group(); p.position.set(0, kh - 0.7, kd / 2 + 0.03); clock.add(p); mesh(rbox(w, len, 0.012, 0.004), darkM, 0, len / 2 - 0.03, 0, p, false); return p; };
-  const hour = hand(0.18, 0.035), minute = hand(0.26, 0.025); hour.rotation.z = 0.6;
-  mesh(rbox(kw - 0.3, 1.9, 0.03, 0.02), mat({ color: '#1c1424', roughness: 0.25 }), 0, 2.2, kd / 2 - 0.075, clock, false);
-  const pendulum = new THREE.Group(); pendulum.position.set(0, 3.1, kd / 2 - 0.045); clock.add(pendulum);
-  mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.3, 6), brassM, 0, -0.65, 0, pendulum, false);
-  const bob = mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 28), brassM, 0, -1.35, 0, pendulum, false); bob.rotation.x = Math.PI / 2;
-
-  const [h0, h1, hy0, hy1, hz0, hz1] = solid('shelf').parts[0];
+  const [h0, h1, hy0, hy1, hz0, hz1] = solid('shelf').boxes[0];
   mesh(rbox(h1 - h0, hy1 - hy0, hz1 - hz0, 0.03), paleM, (h0 + h1) / 2, (hy0 + hy1) / 2, (hz0 + hz1) / 2);
+  for (const x of [h0 + 0.2, h1 - 0.2]) mesh(rbox(0.07, 0.22, 0.3, 0.02), walnutM, x, hy0 - 0.1, 0.17, props, false);
 
   /* ---- clutter: kept inside the cabinets' shadows so it never adds ground ---- */
-  const trunk = new THREE.Group(); trunk.position.set(-6.9, 0, 1.6); trunk.rotation.y = 0.06; props.add(trunk);
-  mesh(rbox(1.7, 0.95, 1.0, 0.07), walnutM, 0, 0.5, 0, trunk);
-  mesh(rbox(1.76, 0.36, 1.06, 0.14), oakM, 0, 1.12, 0, trunk);
-  for (const x of [-0.55, 0.55]) mesh(rbox(0.13, 1.3, 1.1, 0.03), brassM, x, 0.67, 0, trunk);
-  mesh(rbox(0.26, 0.3, 0.08, 0.03), brassM, 0, 0.95, 0.53, trunk);
   const muted = ['#58507a', '#7d6a8c', '#44617a', '#8c7752'];
   const stack = (x, z, n, y0, seed) => {
     const r = rng(seed); let y = y0;
@@ -158,85 +144,31 @@ export function buildRoom({ small }) {
       y += h;
     }
   };
-  stack(-7.0, 1.6, 3, 1.3, 1); stack(8.0, 1.5, 5, 0, 2);
-  const globe = new THREE.Group(); globe.position.set(6.3, 0, 1.6); props.add(globe);
+  stack(-7.6, 1.75, 6, 0, 1); stack(8.0, 1.6, 5, 0, 2);
+  contact(-7.6, 1.75, 1.9, 1.5); contact(8, 1.6, 1.9, 1.5); contact(6.3, 1.7, 1.5, 1.5);
+  const globe = new THREE.Group(); globe.position.set(6.3, 0, 1.7); props.add(globe);
   mesh(new THREE.CylinderGeometry(0.32, 0.4, 0.1, 24), walnutM, 0, 0.05, 0, globe);
   mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.4, 10), brassM, 0, 0.28, 0, globe);
   mesh(new THREE.SphereGeometry(0.46, 28, 20), mat({ color: '#4d6a78', roughness: 0.45 }), 0, 0.92, 0, globe);
   const arc = mesh(new THREE.TorusGeometry(0.54, 0.03, 8, 40, Math.PI * 1.15), brassM, 0, 0.92, 0, globe); arc.rotation.z = -1.9;
 
   // Worn rug
-  const rug = mesh(new THREE.CylinderGeometry(3.6, 3.6, 0.03, 56), mat({ color: '#4b3a63', roughness: 1 }), 0, 0.02, 5.6, props, false);
-  const rug2 = mesh(new THREE.RingGeometry(2.9, 3.15, 56), mat({ color: '#9a7f56', roughness: 1 }), 0, 0.04, 5.6, props, false); rug2.rotation.x = -Math.PI / 2;
-  rug.scale.z = rug2.scale.y = 0.8;
+  const rug = mesh(new THREE.PlaneGeometry(8.6, 5.2), mat({ map: rugArt(), roughness: 1, transparent: false }), 0.4, 0.03, 5.9, props, false);
+  rug.rotation.x = -Math.PI / 2; rug.rotation.z = 0.05;
 
-  /* ---- movables: vermilion ---- */
-  const hot = (o) => mat({ color: VERMILION, roughness: 0.5, emissive: VERMILION, emissiveIntensity: 0.16, ...o });
-  const foot = (r) => new THREE.LatheGeometry([[0, 0], [r, 0], [r, 0.06], [r * 0.76, 0.12], [r * 0.3, 0.2], [r * 0.22, 0.42], [r * 0.32, 0.5], [r * 0.15, 0.6]].map((p) => new THREE.Vector2(...p)), 32);
-  const groove = (id) => {
-    const [lo, hi] = level.range[id], z = (solid(id).parts[0][4] + solid(id).parts[0][5]) / 2;
-    mesh(rbox(hi - lo + 0.3, 0.02, 0.12, 0.01), darkM, (lo + hi) / 2, 0.015, z, props, false);
-    return z;
+  /* ---- movables: lacquered vermilion, with the wood grain showing through ---- */
+  const hot = {};
+  const movable = (id) => {
+    const g = new THREE.Group(), s = solid(id), [lo, hi] = level.range[id], [main] = s.props, z = main.at[2];
+    props.add(g);
+    mesh(rbox(hi - lo + 0.3, 0.02, 0.1, 0.01), darkM, (lo + hi) / 2, 0.04, z, props, false); // the groove it slides in
+    s.props.forEach((p, i) => place(p, i ? (m) => { m.color.set('#ffd9a0').multiplyScalar(1.2); } : (m) => {
+      m.color.setRGB(5.2, 0.8, 0.42); m.roughness = 0.75; m.emissive.set(VERMILION); m.emissiveIntensity = 0.3; m.emissiveMap = m.map;
+      hot[id] = m;
+    }, g));
+    arrows[id] = makeArrows(g, new THREE.Vector3(0, main.size[1] - 0.12, z), 'x', main.size[0] / 2 + 0.42);
+    return g;
   };
-
-  // A fat book on a lectern
-  const book = new THREE.Group(); props.add(book);
-  const bz = groove('book'), [b0, b1, by0, by1, bz0, bz1] = solid('book').parts[0], bw = b1 - b0, bh = by1 - by0, bd = bz1 - bz0, by = (by0 + by1) / 2;
-  const bookM = hot(), coverM = mat({ map: cover(), roughness: 0.5 });
-  mesh(rbox(bw, 0.045, bd, 0.02), bookM, 0, by1 - 0.0225, bz, book);
-  mesh(rbox(bw, 0.045, bd, 0.02), bookM, 0, by0 + 0.0225, bz, book);
-  mesh(rbox(bw - 0.04, bh - 0.06, bd - 0.05, 0.01), mat({ color: '#eadfc6' }), 0, by, bz, book);
-  mesh(rbox(0.06, bh, bd, 0.02), bookM, b0 + 0.03, by, bz, book);
-  const face = mesh(new THREE.PlaneGeometry(bw - 0.05, bd - 0.05), coverM, 0, by1 + 0.003, bz, book, false); face.rotation.x = -Math.PI / 2;
-  mesh(new THREE.CylinderGeometry(0.08, 0.08, by0, 16), brassM, 0, by0 / 2, bz, book);
-  mesh(foot(0.5), bookM, 0, 0.02, bz, book);
-
-  // A tall plant stand, with its top kept flat to walk on
-  const stool = new THREE.Group(); props.add(stool);
-  const sz = groove('stool'), [s0, s1, sy0, sy1, sz0, sz1] = solid('stool').parts[0], stoolM = hot({ roughness: 0.4 });
-  mesh(rbox(s1 - s0, sy1 - sy0, sz1 - sz0, 0.05), stoolM, 0, (sy0 + sy1) / 2, sz, stool);
-  mesh(new THREE.CylinderGeometry(0.1, 0.1, sy0, 16), brassM, 0, sy0 / 2, sz, stool);
-  for (const y of [1.5, 3]) mesh(new THREE.SphereGeometry(0.105, 18, 12), brassM, 0, y, sz, stool);
-  mesh(foot(0.55), stoolM, 0, 0.02, sz, stool);
-
-  /* ---- lamp ---- */
-  const PIVOT = 11.4;
-  const lamp = new THREE.Group(); lamp.position.set(level.start.lx, PIVOT, level.lampZ); props.add(lamp);     // swings from here
-  const cord = mesh(new THREE.CylinderGeometry(0.025, 0.025, 1, 8), darkM, 0, -0.5, 0, lamp, false); // scaled to length
-  mesh(rbox(0.5, 0.16, 0.5, 0.05), brassM, 0, 0, 0, lamp, false);
-  const head = new THREE.Group(); head.rotation.x = -Math.PI / 2 + 0.12; lamp.add(head);
-  const shadeGeo = new THREE.LatheGeometry([[0.1, 0.42], [0.16, 0.4], [0.2, 0.3], [0.3, 0.2], [0.5, 0.04], [0.6, -0.14], [0.63, -0.16]].map((p) => new THREE.Vector2(...p)), 40);
-  // The bulb sits inside the shade, so real lighting would burn it out: shade it by hand instead.
-  const N = shadeGeo.attributes.normal, tint = new Float32Array(N.count * 3);
-  for (let i = 0; i < N.count; i++) {
-    const lit = 0.34 + 0.5 * Math.max(0, N.getZ(i) * 0.75 + N.getX(i) * 0.45 + N.getY(i) * 0.25);
-    tint.set([lit, lit, lit], i * 3);
-  }
-  shadeGeo.setAttribute('color', new THREE.BufferAttribute(tint, 3));
-  const shadeM = new THREE.MeshBasicMaterial({ color: VERMILION, vertexColors: true, alphaHash: true });
-  const innerM = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 0.82, 0.38), side: THREE.BackSide, alphaHash: true });
-  faders.push(shadeM, innerM);
-  mesh(shadeGeo, shadeM, 0, 0, 0, head, false);
-  const inner = mesh(shadeGeo, innerM, 0, 0, 0, head, false);
-  inner.scale.setScalar(0.985);
-  mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.2, 16), brassM, 0, 0.46, 0, head, false);
-  const bulbM = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.6, 0.8), alphaHash: true }); faders.push(bulbM);
-  const bulb = mesh(new THREE.SphereGeometry(0.17, 20, 16), bulbM, 0, -0.02, 0, head, false);
-
-  /* ---- lights ---- */
-  const spot = new THREE.SpotLight('#ffdca3', 1, 0, 1.16, 0.55, 1);
-  spot.castShadow = true;
-  spot.shadow.mapSize.setScalar(small ? 1024 : 2048);
-  spot.shadow.camera.near = 0.4; spot.shadow.camera.far = 14;
-  spot.shadow.bias = -0.0006; spot.shadow.normalBias = 0.02; spot.shadow.radius = small ? 2.4 : 4;
-  spot.target.position.set(0, 3.6, 0);
-  scene.add(spot, spot.target);
-  const spill = new THREE.PointLight('#ffb765', 9, 14, 1.6);                              // warm bounce on the floor
-  scene.add(spill);
-  const ambient = new THREE.HemisphereLight('#8c7cc4', '#6a464a', 0.85);
-  scene.add(ambient);
-  const moon = new THREE.DirectionalLight('#8fa0ff', 0.45); moon.position.set(9, 12, 9);
-  scene.add(moon);
 
   /* ---- drag arrows ---- */
   const arrowGeo = new THREE.ConeGeometry(0.17, 0.34, 20);
@@ -252,9 +184,78 @@ export function buildRoom({ small }) {
     });
     return { g, m, pair, axis, gap };
   };
-  arrows.ly = makeArrows(props, new THREE.Vector3(level.start.lx, 0, level.lampZ), 'y', 1.05);
-  arrows.book = makeArrows(book, new THREE.Vector3(0, by, bz), 'x', bw / 2 + 0.42);
-  arrows.stool = makeArrows(stool, new THREE.Vector3(0, (sy0 + sy1) / 2, sz), 'x', (s1 - s0) / 2 + 0.42);
 
-  return { scene, floor, props, faders, wall, side, lamp, cord, head, spot, spill, ambient, book, stool, hour, minute, pendulum, arrows, PIVOT, hotMats: { ly: shadeM, book: bookM, stool: stoolM } };
+  const low = movable('low'), tall = movable('tall');
+
+  /* ---- lamp ---- */
+  const PIVOT = 11.4;
+  const lamp = new THREE.Group(); lamp.position.set(level.start.lx, PIVOT, level.lampZ); props.add(lamp);     // swings from here
+  const cord = mesh(new THREE.CylinderGeometry(0.025, 0.025, 1, 8), darkM, 0, -0.5, 0, lamp, false); // scaled to length
+  mesh(rbox(0.5, 0.16, 0.5, 0.05), brassM, 0, 0, 0, lamp, false);
+  const head = new THREE.Group(); head.rotation.x = Math.PI / 2 - 0.1; // opening towards the wall
+  lamp.add(head);
+  // Only the shade of the industrial pendant is used: its chain would hang the wrong way once tilted at the wall
+  const pendant = assets.models.hanging_industrial_lamp.clone(), shadeMs = [];
+  pendant.updateMatrixWorld(true);
+  pendant.traverse((o) => {
+    if (!o.isMesh) return;
+    const geo = o.geometry.clone(), raw = geo.attributes.position, f = new Float32Array(raw.count * 3);
+    for (let i = 0; i < raw.count; i++) f.set([raw.getX(i), raw.getY(i), raw.getZ(i)], i * 3); // unpack the compressed positions before moving them
+    geo.setAttribute('position', new THREE.BufferAttribute(f, 3)); geo.applyMatrix4(o.matrixWorld);
+    const P = geo.attributes.position, I = geo.index, keep = [];
+    for (let i = 0; i < I.count; i += 3) { const t = [I.getX(i), I.getX(i + 1), I.getX(i + 2)]; if (t.every((q) => P.getY(q) < -0.74)) keep.push(...t); }
+    geo.setIndex(keep); geo.translate(0, 1.16, 0);
+    const glass = /glass/.test(o.material.name), m = real()(o.material.clone());
+    if (glass) { m.emissive.set('#ffca7a'); m.emissiveIntensity = 1.6; } else { m.color.setRGB(2.6, 0.5, 0.3); m.emissive.set(VERMILION); m.emissiveMap = m.map; m.emissiveIntensity = 0.5; m.side = THREE.DoubleSide; shadeMs.push(m); }
+    const part = mesh(geo, m, 0, 0, 0, head, false); part.scale.setScalar(2.3);
+  });
+  const bulbM = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.6, 0.8), alphaHash: true }); faders.push(bulbM);
+  mesh(new THREE.SphereGeometry(0.19, 20, 16), bulbM, 0, -0.12, 0, head, false);
+
+  /* ---- lights ---- */
+  const spot = new THREE.SpotLight('#ffdca3', 1, 0, 1.16, 0.55, 1);
+  spot.castShadow = true;
+  spot.shadow.mapSize.setScalar(small ? 1024 : 2048);
+  spot.shadow.camera.near = 0.4; spot.shadow.camera.far = 14;
+  spot.shadow.bias = -0.0006; spot.shadow.normalBias = 0.02; spot.shadow.radius = small ? 2.4 : 4;
+  spot.target.position.set(0, 3.6, 0);
+  scene.add(spot, spot.target);
+  const spill = new THREE.PointLight('#ffb765', 9, 14, 1.6);                              // warm bounce on the floor
+  scene.add(spill);
+  const ambient = new THREE.HemisphereLight('#8c7cc4', '#6a464a', 1.1);
+  scene.add(ambient);
+  const moon = new THREE.DirectionalLight('#8fa0ff', 0.55); moon.position.set(9, 12, 9);
+  scene.add(moon);
+
+  // What shiny things reflect: a dark room with a warm lamp and a cold window
+  const env = new THREE.Scene(); env.background = new THREE.Color('#0d0a14');
+  const panel = (color, k, w, h, x, y, z) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide })); p.position.set(x, y, z); p.lookAt(0, 0, 0); env.add(p); };
+  panel('#ffc37a', 14, 2.4, 2.4, 1, 1.5, 6); panel('#c9a57a', 1.1, 16, 9, 0, 2, -8); panel('#7f8dff', 5, 2.5, 3, 7, 5, 2); panel('#5a3524', 0.8, 16, 16, 0, -5, 0);
+  const pm = new THREE.PMREMGenerator(renderer);
+  const reflections = pm.fromScene(env, 0.03).texture;
+  for (const m of [...faders, floor.material]) if (m.isMeshStandardMaterial) { m.envMap = reflections; m.envMapIntensity = m === floor.material ? 0.35 : 0.6; }
+  pm.dispose();
+
+  // Moonlight falling through the window
+  const glow = { a: { value: 1 } }, moonbeam = new THREE.Group(); scene.add(moonbeam);
+  const shaft = new THREE.CylinderGeometry(1.1, 1.75, 1, 64, 24, true), sp = shaft.attributes.position;
+  const from = new THREE.Vector3(0, 9.7, 0.2), to = new THREE.Vector3(4.9, 0.06, 4.4);
+  for (let i = 0; i < sp.count; i++) { const f = 0.5 - sp.getY(i); sp.setXYZ(i, sp.getX(i) + from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f - sp.getZ(i) * (1 - f), from.z + (to.z - from.z) * f + sp.getZ(i) * f); }
+  shaft.computeVertexNormals();
+  moonbeam.add(new THREE.Mesh(shaft, new THREE.ShaderMaterial({
+    uniforms: glow, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: 'varying vec3 n,v; varying float f; void main(){ f=uv.y; vec4 m=modelViewMatrix*vec4(position,1.); n=normalMatrix*normal; v=-m.xyz; gl_Position=projectionMatrix*m; }',
+    fragmentShader: 'varying vec3 n,v; varying float f; uniform float a; void main(){ float e=pow(abs(dot(normalize(n),normalize(v))),3.); gl_FragColor=vec4(vec3(.30,.38,.85)*e*(.02+.13*f*f)*a,1.); }',
+  })));
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(2.3, 48), new THREE.ShaderMaterial({
+    uniforms: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: 'varying vec2 p; void main(){ p=position.xy; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    fragmentShader: 'varying vec2 p; uniform float a; void main(){ float r=smoothstep(2.1,1.1,length(p)), b=smoothstep(.0,.26,min(abs(p.x),abs(p.y))); gl_FragColor=vec4(vec3(.09,.12,.28)*r*mix(.35,1.,b)*a,1.); }',
+  }));
+  pool.rotation.x = -Math.PI / 2; pool.rotation.z = -0.3; pool.position.copy(to); pool.renderOrder = 2;
+  moonbeam.add(pool);
+
+  arrows.ly = makeArrows(props, new THREE.Vector3(level.start.lx, 0, level.lampZ), 'y', 1.05);
+
+  return { scene, floor, props, faders, wall, side, lamp, cord, head, spot, spill, ambient, low, tall, glow, moonbeam, arrows, PIVOT, hot: { ...hot, ly: shadeMs[0] } };
 }

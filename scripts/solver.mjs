@@ -1,7 +1,7 @@
 // Breadth-first solver over whole playthroughs: rearrange, walk, rearrange, walk...
 // Uses the game's own movement code; only the shadow lookups are cached on a fine grid for speed.
 import { castSolid, touches, atDoor } from '../src/game/world.js';
-import { slab } from '../src/game/shadows.js';
+import { fuse, slab } from '../src/game/shadows.js';
 import { Body, TUNE } from '../src/game/physics.js';
 
 const lin = (a, b, n) => Array.from({ length: n }, (_, i) => a + ((b - a) * i) / Math.max(1, n - 1));
@@ -35,7 +35,8 @@ function worlds(level) {
     if (v === undefined) {
       v = [];
       const x = i * Q - 10;
-      if (x + HW > c.x0 && x - HW < c.x1) for (const p of c.polys) { const r = slab(p, x - HW, x + HW); if (r) v.push([r[0], r[1], si]); }
+      if (x + HW > c.x0 && x - HW < c.x1) for (const p of c.polys) { const r = slab(p, x - HW, x + HW); if (r) { r.push(si); v.push(r); } }
+      v = fuse(v);
       c.cols[i] = v;
     }
     return v;
@@ -67,11 +68,12 @@ function ride(level, w, g, lift) { // same rules as world.js
   if (x < level.bounds[0] || x > level.bounds[1]) return null;
   const col = w.col(Math.round((x + 10) / Q));
   let y = -Infinity, id = g.id;
-  for (const r of col) if (r[2] === id && r[1] > y) y = r[1];
+  for (const r of col) if (r[2] === id && r[1] < g.y + 0.55 && r[1] > y) y = r[1];
+  if (y < g.y - 0.55) return null;
   for (let pass = 0; pass < 2; pass++) {
     let up = -Infinity, ui = -1;
     for (const r of col) {
-      if (r[2] === id || r[1] <= y + 1e-3 || r[0] >= y + TUNE.h) continue;
+      if (r[1] <= y + 1e-3 || r[0] >= y + TUNE.h) continue;
       if (r[1] - y > lift) return null;
       if (r[1] > up) { up = r[1]; ui = r[2]; }
     }
@@ -85,16 +87,17 @@ function ride(level, w, g, lift) { // same rules as world.js
 
 /**
  * Fewest walks from start to exit. Options: grid (samples per control), deadline (ms clock), maxWalks,
- * step/lift (how finely rides are simulated), standing (also try jumps from standstill).
+ * step/lift (how finely rides are simulated), standing (also try jumps from standstill),
+ * fine (how close two spots must be to count as the same: smaller finds more routes).
  */
-export function solveLevel(level, { grid = level.grid, deadline = Infinity, maxWalks = 12, step = 0.16, lift = 0.22, standing = false } = {}) {
+export function solveLevel(level, { grid = level.grid, deadline = Infinity, maxWalks = 12, step = 0.16, lift = 0.22, standing = false, fine = 0.25 } = {}) {
   const axes = Object.keys(level.range).map((k) => ({ k, v: lin(...level.range[k], grid[k]) }));
   const world = worlds(level), at = new Map(), b = new FastBody(level);
   const stateOf = (c) => { const o = {}; axes.forEach((a, i) => { o[a.k] = a.v[c[i]]; }); return o; };
   const cid = (c) => c.reduce((n, v) => n * 16 + v, 0);
   const worldAt = (c) => { const k = cid(c); let w = at.get(k); if (!w) at.set(k, (w = world(stateOf(c)))); return w; };
   const near = (a, x) => a.v.reduce((q, v, i) => (Math.abs(v - x) < Math.abs(a.v[q] - x) ? i : q), 0);
-  const key = (n, r) => ((cid(n.c) * 128 + Math.round((n.x + 10) / r)) * 128 + Math.round(n.y / 0.2)) * 8 + n.key;
+  const key = (n, r) => ((cid(n.c) * 256 + Math.round((n.x + 10) / r)) * 128 + Math.round(n.y / (r < 0.2 ? 0.1 : 0.2))) * 8 + n.key;
   const hidden = (w) => {
     if (w.hid === undefined) {
       const d = level.door; let h = 0;
@@ -113,7 +116,7 @@ export function solveLevel(level, { grid = level.grid, deadline = Infinity, maxW
   for (let walks = 1; walks <= maxWalks; walks++) {
     const q = layer, reached = [];
     for (let h = 0; h < q.length; h++) { // first in, first out: shortest routes
-      const n = q[h], k = key(n, 0.25);
+      const n = q[h], k = key(n, fine);
       if (seen2.has(k)) continue;
       seen2.add(k); reached.push(n);
       if ((++expanded & 127) === 0 && performance.now() > deadline) return { timeout: true, walks, expanded };
@@ -138,7 +141,7 @@ export function solveLevel(level, { grid = level.grid, deadline = Infinity, maxW
       if (seen3.has(k)) continue;
       seen3.add(k);
       if ((++expanded & 127) === 0 && performance.now() > deadline) return { timeout: true, walks, expanded };
-      if (!seen2.has(key(n, 0.25))) next.push({ c: n.c, x: n.x, y: n.y, key: n.key, prev: n, how: '2' });
+      if (!seen2.has(key(n, fine))) next.push({ c: n.c, x: n.x, y: n.y, key: n.key, prev: n, how: '2' });
       for (let i = 0; i < axes.length; i++) for (const d of [-1, 1]) {
         const a = axes[i], j = n.c[i] + d;
         if (j < 0 || j >= a.v.length) continue;
@@ -158,6 +161,20 @@ export function solveLevel(level, { grid = level.grid, deadline = Infinity, maxW
     layer = next;
   }
   return { walks: Infinity, expanded };
+}
+
+/** Fewest walks over several slightly different players. One run can overlook a shortcut; four rarely do. */
+export function fewest(level, opts = {}) {
+  const keep = { run: TUNE.run, jump: TUNE.jump }; let min = Infinity;
+  for (const [run, jump, fine, standing] of [[4.6, 8.55, 0.25, false], [5, 8.9, 0.16, true], [4.8, 8.9, 0.21, false], [5, 8.7, 0.12, false]]) {
+    Object.assign(TUNE, { run, jump });
+    const r = solveLevel(level, { fine, standing, maxWalks: Math.min(min - 1, 12), ...opts });
+    if (r.end) min = Math.min(min, r.walks);
+    if (r.timeout) { Object.assign(TUNE, keep); return { min, timeout: true }; }
+    if (min <= (opts.stopAt ?? 0)) break;
+  }
+  Object.assign(TUNE, keep);
+  return { min };
 }
 
 /** Human-readable summary of a solution. */

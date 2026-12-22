@@ -1,4 +1,4 @@
-// Small procedural textures, so there is nothing to download.
+// Small procedural textures, for the things no model covers.
 import * as THREE from 'three';
 
 export function rng(seed) {
@@ -35,28 +35,6 @@ export const wood = (base, dark, seed = 1) => canvas(512, 256, (g, w, h) => {
   }
 });
 
-export const planks = (seed = 3) => canvas(1024, 512, (g, w, h) => {
-  const r = rng(seed), rows = 6, ph = h / rows;
-  for (let j = 0; j < rows; j++) {
-    let x = -r() * 300;
-    while (x < w) {
-      const len = 340 + r() * 320, l = 17 + r() * 8;
-      g.globalAlpha = 1;
-      g.fillStyle = `hsl(${22 + r() * 6} ${36 + r() * 8}% ${l}%)`;
-      g.fillRect(x, j * ph, len, ph);
-      g.strokeStyle = '#1a0f0c';
-      for (let i = 0; i < 12; i++) {
-        const y = j * ph + r() * ph;
-        g.globalAlpha = 0.08 + r() * 0.14; g.lineWidth = 0.6 + r() * 1.6;
-        g.beginPath(); g.moveTo(x, y); g.bezierCurveTo(x + len / 3, y + r() * 8 - 4, x + len / 1.5, y + r() * 8 - 4, x + len, y); g.stroke();
-      }
-      g.globalAlpha = 0.85; g.lineWidth = 3;
-      g.strokeRect(x, j * ph, len, ph);
-      x += len;
-    }
-  }
-});
-
 export const plaster = (seed = 5) => canvas(2048, 1210, (g, w, h) => {
   const r = rng(seed);
   g.fillStyle = '#e6e6dc'; g.fillRect(0, 0, w, h);
@@ -79,13 +57,18 @@ export const plaster = (seed = 5) => canvas(2048, 1210, (g, w, h) => {
   }
 });
 
-export const cover = () => canvas(512, 256, (g, w, h) => {
-  const r = rng(9);
-  g.fillStyle = '#e8553a'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 2600; i++) { g.fillStyle = r() > 0.5 ? 'rgba(255,190,150,.10)' : 'rgba(80,10,10,.10)'; g.fillRect(r() * w, r() * h, 2, 2); }
-  g.strokeStyle = '#f3c35c'; g.lineWidth = 5; g.strokeRect(20, 20, w - 40, h - 40);
-  g.lineWidth = 2; g.strokeRect(32, 32, w - 64, h - 64);
-  g.fillStyle = '#f3c35c';
-  g.beginPath(); g.arc(w / 2, h / 2, 34, 0, 6.3); g.fill();
-  g.fillStyle = '#e8553a'; g.beginPath(); g.arc(w / 2 + 14, h / 2 - 7, 30, 0, 6.3); g.fill();
+/** A worn oriental rug: borders, a medallion and a woven grain. */
+export const rug = () => canvas(1024, 620, (g, w, h) => {
+  const r = rng(11), C = ['#3a1c33', '#6b2f3c', '#c49a5c', '#2b2747', '#8a4b3a', '#d8c39a'];
+  const band = (m, c) => { g.fillStyle = c; g.fillRect(m, m, w - m * 2, h - m * 2); };
+  band(0, C[5]); band(10, C[0]); band(26, C[2]); band(32, C[3]); band(92, C[2]); band(98, C[1]);
+  const star = (x, y, R, n, c, k = 0.55) => { g.fillStyle = c; g.beginPath(); for (let i = 0; i <= n * 2; i++) { const a = (i * Math.PI) / n, q = i % 2 ? R * k : R; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.fill(); };
+  for (let i = 0; i < 30; i++) for (const y of [62, h - 62]) { const x = 62 + (i * (w - 124)) / 29; star(x, y, 17, 4, i % 2 ? C[2] : C[4]); star(x, y, 7, 4, C[5]); }
+  for (let i = 1; i < 16; i++) for (const x of [62, w - 62]) { const y = 62 + (i * (h - 124)) / 16; star(x, y, 17, 4, i % 2 ? C[4] : C[2]); star(x, y, 7, 4, C[5]); }
+  for (let i = 0; i < 46; i++) { const x = 130 + r() * (w - 260), y = 130 + r() * (h - 260); star(x, y, 9 + r() * 8, 6, r() > 0.5 ? C[4] : C[0], 0.4); }
+  g.save(); g.translate(w / 2, h / 2); g.scale(1.7, 1); g.translate(-w / 2, -h / 2);
+  star(w / 2, h / 2, 176, 12, C[2], 0.84); star(w / 2, h / 2, 166, 12, C[3], 0.84); star(w / 2, h / 2, 112, 8, C[4], 0.7); star(w / 2, h / 2, 72, 8, C[5], 0.6); star(w / 2, h / 2, 44, 8, C[1], 0.6);
+  g.restore();
+  for (let y = 0; y < h; y += 3) { g.fillStyle = `rgba(0,0,0,${0.08 + r() * 0.12})`; g.fillRect(0, y, w, 1.3); }
+  for (let i = 0; i < 26000; i++) { g.fillStyle = r() > 0.5 ? 'rgba(255,235,200,.10)' : 'rgba(0,0,0,.16)'; g.fillRect(r() * w, r() * h, 1 + r() * 4, 1.4); }
 });

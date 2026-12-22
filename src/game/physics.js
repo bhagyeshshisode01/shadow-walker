@@ -1,11 +1,11 @@
 // Wisp's movement on the wall. Pure logic, shared by the game and scripts/check-level.mjs.
-import { slab } from './shadows.js';
+import { column } from './shadows.js';
 
 export const TUNE = {
   w: 0.36, h: 0.95,
   run: 5, accel: 44, airAccel: 34,
   gravity: 41, jump: 8.9,      // ~0.95 high, ~0.43 s in the air
-  grace: 0.48,                 // seconds Wisp survives without touching shadow
+  grace: 0.52,                 // seconds Wisp survives without touching shadow
   coyote: 0.06, buffer: 0.11,
   step: 0.34, ledge: 0.16,
 };
@@ -21,14 +21,7 @@ export class Body {
     Object.assign(this, { x, y, vx: 0, vy: 0, grounded: true, air: 0, want: 0, facing: 1, dead: false, jumped: false, landed: 0 });
   }
 
-  tops(x) {
-    const out = [];
-    for (const s of this.polys) {
-      const r = slab(s, x - TUNE.w / 2, x + TUNE.w / 2);
-      if (r) out.push(r);
-    }
-    return out;
-  }
+  tops(x) { return column(this.polys, x - TUNE.w / 2, x + TUNE.w / 2); }
 
   /** dir: -1, 0, 1. jump: true on the frame it is pressed. */
   update(dir, jump, dt = STEP) {
@@ -76,10 +69,7 @@ export class Body {
   wallAhead(x, dir) {
     let top = -Infinity;
     const e = x + dir * (TUNE.w / 2 + 0.12);
-    for (const s of this.polys) {
-      const r = slab(s, e - 0.12, e + 0.12);
-      if (r && r[0] < this.y + TUNE.h) top = Math.max(top, r[1]);
-    }
+    for (const r of column(this.polys, e - 0.12, e + 0.12)) if (r[0] < this.y + TUNE.h) top = Math.max(top, r[1]);
     return top;
   }
 

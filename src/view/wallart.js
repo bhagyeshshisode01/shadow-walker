@@ -47,44 +47,56 @@ export function makeInk() {
   mesh.visible = false;
 
   const half = THREE.DataUtils.toHalfFloat;
+  const field = new Float32Array(nx * ny), px = W / nx;
   function bake(polys) {
-    const edges = polys.map(({ poly }) => {
+    // Outside: the true distance to the nearest piece. Inside: distance to the edge of all pieces together,
+    // so the seams between a model's pieces never show.
+    field.fill(2);
+    const FAR = 0.6;
+    for (const { poly, x0, x1, unseen } of polys) {
+      if (unseen) continue;
+      let y0 = Infinity, y1 = -Infinity;
+      for (const p of poly) { y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
       const e = [];
       for (let i = 0; i < poly.length; i++) {
-        const [ax, ay] = poly[i], [bx, by] = poly[(i + 1) % poly.length];
-        const l = Math.hypot(bx - ax, by - ay);
-        if (l < 1e-5) continue;
-        const px = (by - ay) / l, py = (ax - bx) / l; // outward normal of a CCW outline
-        e.push(px, py, -(px * ax + py * ay), ax, ay, bx - ax, by - ay, l * l);
+        const [ax, ay] = poly[i], [bx, by] = poly[(i + 1) % poly.length], l = Math.hypot(bx - ax, by - ay);
+        if (l > 1e-5) e.push((by - ay) / l, (ax - bx) / l, ax, ay, bx - ax, by - ay, l * l);
       }
-      return Float32Array.from(e);
-    });
-    for (let j = 0, k = 0; j < ny; j++) {
-      const y = ((j + 0.5) / ny) * H;
-      for (let i = 0; i < nx; i++, k++) {
-        const x = ((i + 0.5) / nx - 0.5) * W;
-        let best = 2;
-        for (const e of edges) {
-          let d = -9;
-          for (let m = 0; m < e.length; m += 8) {
-            const v = e[m] * x + e[m + 1] * y + e[m + 2];
-            if (v > d) { d = v; if (d >= best) break; }
+      const i0 = Math.max(0, Math.floor((x0 - FAR + W / 2) / px)), i1 = Math.min(nx - 1, Math.ceil((x1 + FAR + W / 2) / px));
+      const j0 = Math.max(0, Math.floor((y0 - FAR) / px)), j1 = Math.min(ny - 1, Math.ceil((y1 + FAR) / px));
+      for (let j = j0; j <= j1; j++) for (let i = i0, k = j * nx + i0; i <= i1; i++, k++) {
+        const best = field[k];
+        if (best < 0) continue;
+        const x = (i + 0.5) * px - W / 2, y = (j + 0.5) * px;
+        let d = -9;
+        for (let m = 0; m < e.length; m += 7) { const v = e[m] * (x - e[m + 2]) + e[m + 1] * (y - e[m + 3]); if (v > d) { d = v; if (d >= best) break; } }
+        if (d >= best) continue;
+        if (d > 0) {
+          let q = 9;
+          for (let m = 0; m < e.length; m += 7) {
+            const vx = x - e[m + 2], vy = y - e[m + 3], h = Math.max(0, Math.min(1, (vx * e[m + 4] + vy * e[m + 5]) / e[m + 6]));
+            q = Math.min(q, (vx - e[m + 4] * h) ** 2 + (vy - e[m + 5] * h) ** 2);
           }
-          // Just outside, use the true distance, or sharp corners would grow long spikes
-          if (d > 0 && d < 0.6 && d < best) {
-            let q = 9;
-            for (let m = 0; m < e.length; m += 8) {
-              const vx = x - e[m + 3], vy = y - e[m + 4];
-              const h = Math.max(0, Math.min(1, (vx * e[m + 5] + vy * e[m + 6]) / e[m + 7]));
-              q = Math.min(q, (vx - e[m + 5] * h) ** 2 + (vy - e[m + 6] * h) ** 2);
-            }
-            d = Math.sqrt(q);
-          }
-          if (d < best) best = d;
-        }
-        data[k] = half(Math.max(-2, best));
+          d = Math.min(best, Math.sqrt(q));
+        } else d = -1;
+        field[k] = d;
       }
     }
+    // Two sweeps carry the distance inwards from the edge
+    const diag = px * Math.SQRT2;
+    for (let k = 0; k < field.length; k++) if (field[k] < 0.004) field[k] = -9;
+    const sweep = (k, i, a, b) => {
+      if (field[k] > -9 && field[k] >= 0) return;
+      let v = field[k];
+      const near = (q, l) => { if (q >= 0 && q < field.length) v = Math.max(v, Math.min(0, field[q]) - (field[q] > 0 ? Math.max(0.2 * px, l - field[q]) : l)); };
+      near(k + a, px); near(k + b, px);
+      if (i > 0) near(k + b - 1, diag);
+      if (i < nx - 1) near(k + b + 1, diag);
+      field[k] = v;
+    };
+    for (let j = 0, k = 0; j < ny; j++) for (let i = 0; i < nx; i++, k++) sweep(k, i, i ? -1 : -nx, -nx);
+    for (let j = ny - 1, k = nx * ny - 1; j >= 0; j--) for (let i = nx - 1; i >= 0; i--, k--) sweep(k, i, i < nx - 1 ? 1 : nx, nx);
+    for (let k = 0; k < field.length; k++) data[k] = half(Math.max(-2, field[k]));
     tex.needsUpdate = true;
   }
   return { mesh, u, bake };

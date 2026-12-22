@@ -29,7 +29,14 @@ Level 1 fully playable, **challenging** (a real "aha", not one obvious lever) an
 ## Level 1 — "The Shadow Lift" (replaces "The Book Bridge")
 - Three controls, one axis each: the lamp moves up/down; the book lectern and the plant stand slide sideways. A tall clock splits the wall.
 - The door is locked: collect two keys first.
-- The layout came from an automated search. The shortest solution found takes 4 rearrangements (par), and all three controls are needed. `npm run check` guards this; run it after any change to the level or physics.
+- The layout came from an automated search. The shortest solution found takes 4 rearrangements (par), and all three controls are needed. `npm run check` guards this; run it after any change to the level, the models or the physics.
+- The user confirmed the difficulty of the box-furniture version on 2026-12-22. This version uses real models and was re-tuned to the same measure; every later level should be slightly harder.
+
+## Real models (from the user's feedback, 2026-12-22)
+- Every level gets different props, chosen because their silhouettes matter to the puzzle. Use public CC0 models (Poly Haven), not hand-built boxes.
+- Workflow: compress with `gltf-transform optimize` (meshopt, WebP, 1024 px) → `public/models/` → `node scripts/outline.mjs` → use in the level's `props`. Aim for 2–3 MB per level.
+- `fill` on a prop squares off its mouldings for collision only, so slivers never act as footholds. Shadows topping out below 0.6 are not ground.
+- `library/` holds the models already picked for Levels 2–4.
 
 ## Visual targets (the main focus)
 - Warm night attic: pale wall, deep plum shadows (#2a2238), lamp/exit glow (#f3c35c), movable objects vermilion (#e8553a) so players know what they can touch.
@@ -57,5 +64,5 @@ Review the rendered game in a real browser at **desktop (1280×800) and phone (3
 - Optional later: a "tries so far" counter using the existing feel-a-minute API pattern (fixed-size storage only).
 
 ## Later sessions
-- Session 2: Level 2 "Ladder Turn" (rotation makes a ramp too steep; lower the lamp to flatten it) and Level 3 "Swinging Lamp" (lamp swings in 2D; time the crossing). Phone controls polish, star ratings.
-- Session 3: Level 4 "Plato's Exit" (combine two objects' shadows into a doorway plus steps), end screen ("One object can cast endless different shadows. You only ever saw the wall."), sound, performance pass, deploy.
+- Session 2: Level 2 "The Rocking Horse" (stepladder, rocking chair, horse statue; new twist: objects can be turned) and Level 3 "The Restless Lamp" (chandelier, spinning wheel, vase; new twist: some shadows move while you walk).
+- Session 3: Level 4 "The Face in the Wall" (marble bust, mirror and earlier props; combine several shadows into one shape to make the way out), end screen ("One object can cast endless different shadows. You only ever saw the wall."), sound, performance pass, deploy.

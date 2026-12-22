@@ -26,5 +26,7 @@ export const ui = {
     $('win-text').textContent = `${turns} rearrangements in ${fmt(secs)}${turns > par ? `. It can be done in ${par}.` : ''}`;
     win.hidden = false; $('again').focus({ preventScroll: true });
   },
+  loading(f) { $('loading').style.setProperty('--f', f); },
+  loaded() { $('loading').classList.add('off'); setTimeout(() => $('loading').remove(), 900); },
   closeWin() { win.hidden = true; },
 };

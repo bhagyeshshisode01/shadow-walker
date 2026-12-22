@@ -1,22 +1,31 @@
 // The rules of the wall: shadows cast by a level's solids, and how Wisp rides them.
 // Pure logic, shared by the game, the level check and the design search.
-import { hull, project, slab } from './shadows.js';
+import { column, hull, project, slab } from './shadows.js';
 import { TUNE } from './physics.js';
+import shapes from './shapes.js';
 
-const box = (x0, x1, y0, y1, z0, z1) => {
+const box = ([x0, x1, y0, y1, z0, z1]) => {
   const p = [];
   for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [z0, z1]) p.push([x, y, z]);
   return p;
 };
+/** A model's convex pieces, stretched to size [w, h, d] and stood at [x, y, z]. */
+const fitted = ({ model, size, at }) => {
+  const { size: s, parts } = shapes[model], k = size.map((v, i) => v / s[i]);
+  return parts.map((pts) => pts.map((p) => p.map((v, i) => v * k[i] + at[i])));
+};
+/** An unseen block behind a prop's mouldings, so their slivers are neither footholds nor traps. fill = [width, height] shares. */
+const filler = ({ size: [w, h, d], at: [x, y, z], fill: [fw, fh] }) => Object.assign(box([x - (w * fw) / 2, x + (w * fw) / 2, y, y + h * fh, z - d / 2, z + d / 2]), { unseen: true });
+const pieces = (s) => (s.pieces ??= [...(s.boxes ?? []).map(box), ...(s.props ?? []).flatMap((p) => (p.fill ? [...fitted(p), filler(p)] : fitted(p)))]);
 
-/** One solid's shadow parts. s = { id, move?: 'x'|'z', parts: [[x0,x1,y0,y1,z0,z1], ...] }, d = its slide. */
+/** One solid's shadow parts. s = { id, move?: 'x'|'z', props?: [{ model, size, at, fill? }], boxes?: [[x0,x1,y0,y1,z0,z1]] }, d = its slide. */
 export function castSolid(s, lamp, d = 0) {
   const dx = s.move === 'x' ? d : 0, dz = s.move === 'z' ? d : 0;
-  return s.parts.map((b) => {
-    const poly = hull(box(b[0] + dx, b[1] + dx, b[2], b[3], b[4] + dz, b[5] + dz).map((v) => project(lamp, v)));
+  return pieces(s).map((pts) => {
+    const poly = hull(pts.map((p) => project(lamp, [p[0] + dx, p[1], p[2] + dz])));
     let x0 = Infinity, x1 = -Infinity;
     for (const p of poly) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; }
-    return { id: s.id, poly, x0, x1 };
+    return { id: s.id, poly, x0, x1, unseen: pts.unseen };
   });
 }
 /** state = { lx, ly, [id]: slide } */
@@ -31,38 +40,34 @@ const span = (polys, id) => {
   for (const s of polys) if (s.id === id) { if (s.x0 < a) a = s.x0; if (s.x1 > b) b = s.x1; }
   return [a, b];
 };
-const topOf = (polys, id, x) => {
-  let t = -Infinity;
-  for (const s of polys) if (s.id === id) { const r = slab(s, x - TUNE.w / 2, x + TUNE.w / 2); if (r && r[1] > t) t = r[1]; }
-  return t;
-};
+const under = (polys, x) => column(polys, x - TUNE.w / 2, x + TUNE.w / 2);
 
 /** What is Wisp standing on? Returns { x, y, id, u }: u is his place along that shadow, 0..1. */
 export function hold(polys, x, y) {
   let best = null, bt = -Infinity;
-  for (const s of polys) {
-    const r = slab(s, x - TUNE.w / 2, x + TUNE.w / 2);
-    if (r && Math.abs(r[1] - y) < 0.09 && r[1] > bt + 1e-3) { bt = r[1]; best = s.id; }
-  }
+  for (const r of under(polys, x)) if (Math.abs(r[1] - y) < 0.09 && r[1] > bt + 1e-3) { bt = r[1]; best = r[2]; }
   if (!best) return null;
   const [a, b] = span(polys, best);
   return { x, y: bt, id: best, u: (x - a) / (b - a) };
 }
 
-const LIFT = 0.16;
+const LIFT = 0.16, REACH = 0.4;
 /** Wisp carried along after shadows moved a little. Returns the new grip, or null if he would be squashed. */
 export function ride(level, polys, w) {
   const [a, b] = span(polys, w.id);
   let g = { ...w, x: a + w.u * (b - a) };
-  g.y = topOf(polys, g.id, g.x);
+  const col = under(polys, g.x);
+  // The part of his shadow nearest to where he stood, so he can ride a table's top or the shelf below it
+  let y = -Infinity;
+  for (const r of col) if (r[2] === g.id && r[1] < w.y + REACH && r[1] > y) y = r[1];
+  if (y < w.y - REACH) return null;
+  g.y = y;
   for (let pass = 0; pass < 2; pass++) {
     let up = null;
-    for (const s of polys) {
-      if (s.id === g.id) continue;
-      const r = slab(s, g.x - TUNE.w / 2, g.x + TUNE.w / 2);
-      if (!r || r[1] <= g.y + 1e-3 || r[0] >= g.y + TUNE.h) continue;
+    for (const r of col) {
+      if (r[1] <= g.y + 1e-3 || r[0] >= g.y + TUNE.h) continue;
       if (r[1] - g.y > LIFT) return null;               // a side sweeping into him, or no head room
-      if (!up || r[1] > up.y) up = { y: r[1], id: s.id }; // a top rising under his feet picks him up
+      if (!up || r[1] > up.y) up = { y: r[1], id: r[2] }; // a top rising under his feet picks him up
     }
     if (!up) break;
     const [c, d] = span(polys, up.id);
