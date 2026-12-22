@@ -10,6 +10,7 @@ import { buildRoom } from './view/room.js';
 import { loadAssets } from './view/assets.js';
 import { makeInk, makeDoor, makeKey, makeWisp, makeParticles, makeBeam } from './view/wallart.js';
 import { ui } from './ui.js';
+import { sfx, setWall, setKeys, setLamp, toggleMute } from './audio/index.js';
 
 const canvas = document.getElementById('scene');
 const small = matchMedia('(pointer: coarse)').matches || innerWidth < 700;
@@ -59,7 +60,7 @@ const refresh = () => { hidden = doorHidden(level, body.polys) > 0.3; };
 function collect() {
   level.keys.forEach((q, i) => {
     if (got & (1 << i) || !touches(q, body.x, body.y)) return;
-    got |= 1 << i; ui.keys(got); bits.gold(q.x, q.y - 0.6);
+    got |= 1 << i; ui.keys(got); setKeys(level.keys.filter((_, j) => got & (1 << j)).length); sfx('key', [got === ALL]); bits.gold(q.x, q.y - 0.6);
     if (got === ALL) ui.hint('The door is open', 2.5);
   });
 }
@@ -73,19 +74,20 @@ function toggle() {
     walked = { ...now };
     ink.bake(body.polys);
     body.place(grip); save = { x: body.x, y: body.y, got }; bits.clear(); jumpQueued = false;
-    mode = 'to2d'; ui.setMode('2d'); ui.hint('');
+    mode = 'to2d'; setWall(true); ui.setMode('2d'); ui.hint('');
   } else if (!body.grounded) switchSoon = true;      // wait for his feet to touch a shadow
   else {
     const g = hold(body.polys, body.x, body.y);
     if (!g) return;
     grip = g; body.vx = 0; switchSoon = false;
-    mode = 'to3d'; ui.setMode('3d'); ui.hint('');
+    mode = 'to3d'; setWall(false); ui.setMode('3d'); ui.hint('');
     keys.clear(); fingers.clear(); ui.touch(false, false);
   }
 }
 
 function restart() {
   endDrag();
+  setWall(false); setKeys(0); sfx('full'); sfx('rewind', [], 0.6);
   Object.assign(want, level.start);
   rewind = true; walked = { ...level.start };
   got = 0; turns = 0; secs = 0; running = false; state = 'play'; switchSoon = false;
@@ -116,7 +118,7 @@ function moveRoom(dt) {
       const next = { ...now, [id]: from + (go * i) / n }, polys = cast(level, next), g = ride(level, polys, grip);
       if (!g) { // Wisp would be squashed, so the object refuses to move
         want[id] = now[id];
-        if (T - blockedAt > 0.5) { W.sv -= 4; W.ev -= 5; ui.hint('Wisp is in the way', 1.8); }
+        if (T - blockedAt > 0.5) { W.sv -= 4; W.ev -= 5; ui.hint('Wisp is in the way', 1.8); sfx('blocked'); }
         blockedAt = T;
         break;
       }
@@ -125,6 +127,15 @@ function moveRoom(dt) {
     }
     refresh();
   }
+}
+
+/** Whatever moved this frame creaks; a higher lamp makes the music brighter. */
+let sliding = false;
+function hearRoom(was, dt) {
+  const id = rewind ? null : MOVABLE.find((m) => Math.abs(now[m] - was[m]) > 0.12 * dt);
+  if (id) sfx('slide', [id, (now[id] - was[id]) / dt, dt]); else if (sliding) sfx('still');
+  sliding = !!id;
+  const [lo, hi] = level.range.ly; setLamp((now.ly - lo) / (hi - lo));
 }
 
 /* ---- dragging, along one axis per object ---- */
@@ -175,7 +186,7 @@ canvas.addEventListener('pointerdown', (e) => {
     running = true; if (T - blockedAt > 2) ui.hint('');
     // Fingers are coarse and phones are small: move objects a little slower than the finger
     drag = { id, from: want[id], p0: p, gain: e.pointerType === 'mouse' ? 1 : 0.6, pointer: e.pointerId };
-    capture(e); canvas.classList.add('grabbing');
+    capture(e); canvas.classList.add('grabbing'); sfx('grab');
   } else if (mode === '2d') {
     if (e.pointerType === 'mouse') return;
     if (e.clientY < innerHeight / 2) jumpQueued = true;
@@ -205,6 +216,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'Space') toggle();
   else if (e.code === 'KeyR') restart();
+  else if (e.code === 'KeyM') mute();
   else if (e.code === 'KeyW' || e.code === 'ArrowUp') { if (mode === '2d') jumpQueued = true; }
   else keys.add(e.code);
 });
@@ -212,6 +224,8 @@ addEventListener('keyup', (e) => { if (e.code === 'Space' && state !== 'won') e.
 addEventListener('blur', () => { keys.clear(); fingers.clear(); endDrag(); });
 ui.mode.addEventListener('click', () => { toggle(); ui.mode.blur(); });
 ui.restart.addEventListener('click', () => { restart(); ui.restart.blur(); });
+const mute = () => ui.muted(toggleMute());
+ui.sound.addEventListener('click', () => { mute(); ui.sound.blur(); });
 ui.again.addEventListener('click', restart);
 
 /* ---- camera: interpolate framing, not position, so the swoop stays on the wall ---- */
@@ -280,16 +294,17 @@ function placeArrows(t, dt) {
 }
 
 /* ---- Wisp ---- */
-const W = { squash: 1, sv: 0, ear: 0, ev: 0, step: 0, tail: 0, blinkT: 2, trail: 0, fx: 1 };
+const W = { squash: 1, sv: 0, ear: 0, ev: 0, step: 0, tail: 0, blinkT: 2, trail: 0, foot: 0, fx: 1 };
 function animateWisp(t, dt) {
   const u = wisp.u, sp = Math.abs(body.vx) / TUNE.run;
-  if (body.jumped) { W.sv += 5.2; bits.puff(body.x, body.y, 6); }
-  if (body.landed > 3) { W.sv -= body.landed * 0.75; W.ev -= body.landed * 0.9; bits.puff(body.x, body.y, 8); }
+  if (body.jumped) { sfx('jump'); W.sv += 5.2; bits.puff(body.x, body.y, 6); }
+  if (body.landed > 3) { sfx('land', [body.landed]); W.sv -= body.landed * 0.75; W.ev -= body.landed * 0.9; bits.puff(body.x, body.y, 8); }
   W.sv += ((1 - W.squash) * 340 - W.sv * 17) * dt; W.squash = clamp(W.squash + W.sv * dt, 0.62, 1.35);
   const earGoal = body.grounded ? 0.42 * sp : clamp(body.vy * 0.07, -0.55, 0.6);
   W.ev += ((earGoal - W.ear) * 190 - W.ev * 13) * dt; W.ear = clamp(W.ear + W.ev * dt, -0.9, 1);
   W.tail += ((body.grounded ? 0 : -body.vy * 0.05) + Math.sin(t * (2 + sp * 9)) * 0.16 - W.tail) * (1 - Math.exp(-dt * 12));
   W.step += body.vx * W.fx * dt * 5.6;
+  if (mode === '2d' && body.grounded && sp > 0.3 && (W.foot += Math.abs(body.vx) * dt) > 0.62) { W.foot = 0; sfx('step'); }
   W.fx += (body.facing - W.fx) * (1 - Math.exp(-dt * 26));
   if ((W.blinkT -= dt) < 0) W.blinkT = 1.6 + Math.random() * 3.2;
   if (mode === '2d' && sp > 0.4 && (W.trail += dt) > 0.045) { W.trail = 0; bits.trail(body.x - body.facing * 0.2, body.y); }
@@ -324,11 +339,11 @@ function play(dt) {
     }
     body.jumped = jumped; body.landed = landed;
     if (dir) ui.hint('');
-    if (body.dead) { state = 'dying'; stateT = 0; bits.burn(body.x, body.y); ui.hint(''); }
+    if (body.dead) { sfx('die'); state = 'dying'; stateT = 0; bits.burn(body.x, body.y); ui.hint(''); }
     else if (body.grounded && atDoor(level.door, body.x, body.y)) {
-      if (got !== ALL) ui.hint('Locked. Find both keys', 2);
+      if (got !== ALL) { ui.hint('Locked. Find both keys', 2); sfx('locked', [], 1.6); }
       else if (hidden) ui.hint('A shadow is covering the door', 2);
-      else { state = 'exiting'; stateT = 0; body.vx = 0; keys.clear(); fingers.clear(); ui.touch(false, false); ui.hint(''); bits.gold(level.door.x, level.door.y); }
+      else { sfx('leave'); state = 'exiting'; stateT = 0; body.vx = 0; keys.clear(); fingers.clear(); ui.touch(false, false); ui.hint(''); bits.gold(level.door.x, level.door.y); }
     }
     if (switchSoon && body.grounded && state === 'play') toggle();
   } else { body.jumped = false; body.landed = 0; acc = 0; }
@@ -337,7 +352,7 @@ function play(dt) {
   if (state === 'dying') {
     wisp.u.burn.value = Math.min(1.6, 0.5 + stateT * 3.2);
     if (stateT > 0.8) {
-      state = 'play'; switchSoon = false; body.place(save); got = save.got; ui.keys(got); wisp.u.burn.value = 1.1; bits.puff(body.x, body.y, 10);
+      state = 'play'; switchSoon = false; body.place(save); got = save.got; ui.keys(got); setKeys(level.keys.filter((_, j) => got & (1 << j)).length); wisp.u.burn.value = 1.1; bits.puff(body.x, body.y, 10);
       ui.hint('Stay in the shadows', 1.8);
     }
   } else if (state === 'exiting') {
@@ -345,7 +360,7 @@ function play(dt) {
     body.x = lerp(body.x, level.door.x, 0.2); wisp.u.glow.value = q;
     wisp.mesh.scale.setScalar(Math.max(0.001, 1 - ease(q)));
     door.u.burst.value = Math.sin(Math.min(1, stateT / 1.1) * Math.PI);
-    if (stateT > 1.15) { state = 'won'; ui.win(stars(turns), turns, level.par, secs); }
+    if (stateT > 1.15) { state = 'won'; sfx('stars', [stars(turns)]); ui.win(stars(turns), turns, level.par, secs); }
   }
 }
 
@@ -377,7 +392,9 @@ function step(dt, draw = true) {
   }
 
   play(dt);
+  const was = { ...now };
   moveRoom(dt);
+  hearRoom(was, dt);
   placeProps(T);
   placeArrows(T, dt);
   animateWisp(T, dt);
@@ -414,4 +431,4 @@ ui.loaded();
 ui.hint('Drag anything red');
 requestAnimationFrame(frame);
 
-if (import.meta.env.DEV) window.__sw = { want, body, level, renderer, step, toScreen, toggle, restart, solo(on) { paused = on; }, get now() { return now; }, get mode() { return mode; }, get state() { return state; }, get got() { return got; }, get turns() { return turns; }, get secs() { return secs; }, get grip() { return grip; }, get dpr() { return dpr; } };
+if (import.meta.env.DEV) window.__sw = { sfx, want, body, level, renderer, step, toScreen, toggle, restart, solo(on) { paused = on; }, get now() { return now; }, get mode() { return mode; }, get state() { return state; }, get got() { return got; }, get turns() { return turns; }, get secs() { return secs; }, get grip() { return grip; }, get dpr() { return dpr; } };

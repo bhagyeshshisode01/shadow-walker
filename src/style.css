@@ -17,15 +17,18 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
 button:focus-visible { outline: 3px solid var(--glow); outline-offset: 3px; }
 
 #top { position: absolute; inset: calc(14px + var(--t)) 16px auto; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
-#top h1, #clock, #restart { background: var(--panel); border-radius: 14px; height: 44px; display: flex; align-items: center; }
+#top h1, #clock, #restart, #sound { background: var(--panel); border-radius: 14px; height: 44px; display: flex; align-items: center; }
 #top h1 { margin: 0; padding: 0 16px; font-size: 15px; font-weight: 700; letter-spacing: -.01em; gap: 10px; }
 #top h1 span { color: var(--glow); }
 .right { display: flex; gap: 8px; }
 #clock { padding: 0 14px; font-variant-numeric: tabular-nums; min-width: 64px; justify-content: center; }
-#restart { width: 44px; justify-content: center; pointer-events: auto; transition: scale .4s var(--spring), background .2s; }
-#restart svg { width: 21px; transition: rotate .6s var(--spring); }
+#restart, #sound { width: 44px; justify-content: center; pointer-events: auto; transition: scale .4s var(--spring), background .2s; }
+#restart svg, #sound svg { width: 21px; transition: rotate .6s var(--spring); }
 svg path { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-#restart:hover svg { rotate: 40deg; } #restart:active { scale: .88; }
+#restart:hover svg { rotate: 40deg; } #restart:active, #sound:active { scale: .88; }
+#sound path { transition: opacity .2s; } #sound[aria-pressed=true] .off, #sound[aria-pressed=false] .wave { opacity: 0; }
+@media (max-width: 372px) { #top h1 span { display: none; } }
+@media (max-width: 400px) { #top h1 { padding: 0 11px; font-size: 14px; gap: 6px; } .right { gap: 6px; } #clock { padding: 0 8px; min-width: 52px; } }
 
 #hint { position: absolute; left: 50%; bottom: calc(96px + var(--b)); translate: -50% 8px; margin: 0; padding: 9px 16px; border-radius: 12px; background: var(--panel); text-align: center; width: max-content; max-width: calc(100vw - 32px); opacity: 0; transition: opacity .25s, translate .5s var(--spring); pointer-events: none; }
 #hint.on { opacity: 1; translate: -50% 0; }

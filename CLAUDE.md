@@ -38,6 +38,11 @@ Level 1 fully playable, **challenging** (a real "aha", not one obvious lever) an
 - `fill` on a prop squares off its mouldings for collision only, so slivers never act as footholds. Shadows topping out below 0.6 are not ground.
 - `library/` holds the models already picked for Levels 2–4.
 
+## Sound
+- All sound is synthesised in code (`src/audio/`), no audio files. `tune.js` holds the notes, `engine.js` the instruments, `index.js` the browser side. The engine also runs in an `OfflineAudioContext`, which is how levels are measured.
+- One tune, two voices: a music box in 3D, plucked strings in 2D, crossfaded in time. The clock ticks the beat, lamp height sets brightness, each key adds a voice. Action sounds use the current chord.
+- Later levels: keep this idea, give each its own tune and instrument.
+
 ## Visual targets (the main focus)
 - Warm night attic: pale wall, deep plum shadows (#2a2238), lamp/exit glow (#f3c35c), movable objects vermilion (#e8553a) so players know what they can touch.
 - Soft real-time shadows in 3D (PCF soft / VSM), crisp shadow edges in 2D.
@@ -54,6 +59,7 @@ Level 1 fully playable, **challenging** (a real "aha", not one obvious lever) an
 | Move lamp / object | Drag | Drag |
 | Walk / jump (2D) | ←/→ or A/D, W or ↑ to jump | Left/right thumb zones, tap top half to jump |
 | Restart | R | Restart icon |
+| Sound on/off | M | Speaker icon |
 
 ## Quality bar (required before calling anything done)
 Review the rendered game in a real browser at **desktop (1280×800) and phone (375×812)** widths, in **light and dark** OS colour scheme; fix layout, alignment, colour and performance issues first. Check that it actually plays: reachable solution, no stuck states, no sideways page scroll.
@@ -65,4 +71,4 @@ Review the rendered game in a real browser at **desktop (1280×800) and phone (3
 
 ## Later sessions
 - Session 2: Level 2 "The Rocking Horse" (stepladder, rocking chair, horse statue; new twist: objects can be turned) and Level 3 "The Restless Lamp" (chandelier, spinning wheel, vase; new twist: some shadows move while you walk).
-- Session 3: Level 4 "The Face in the Wall" (marble bust, mirror and earlier props; combine several shadows into one shape to make the way out), end screen ("One object can cast endless different shadows. You only ever saw the wall."), sound, performance pass, deploy.
+- Session 3: Level 4 "The Face in the Wall" (marble bust, mirror and earlier props; combine several shadows into one shape to make the way out), end screen ("One object can cast endless different shadows. You only ever saw the wall."), performance pass, deploy.

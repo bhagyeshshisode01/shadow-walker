@@ -6,7 +6,8 @@ let timer, lastClock = '';
 
 export const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 export const ui = {
-  mode: $('mode'), restart: $('restart'), again: $('again'),
+  mode: $('mode'), restart: $('restart'), again: $('again'), sound: $('sound'),
+  muted(m) { ui.sound.setAttribute('aria-pressed', String(!m)); },
   setMode(m) { document.body.dataset.mode = m; },
   hint(text, secs = 0) {
     clearTimeout(timer);
