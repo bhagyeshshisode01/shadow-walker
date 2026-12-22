@@ -1,0 +1,7 @@
+{
+  "framework": "vite",
+  "rewrites": [
+    { "source": "/shadow-walker", "destination": "/index.html" },
+    { "source": "/shadow-walker/:path*", "destination": "/:path*" }
+  ]
+}
