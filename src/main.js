@@ -85,7 +85,7 @@ function restart() {
 /* ---- dragging, along one axis per object ---- */
 const AXES = {
   lamp: { dir: new THREE.Vector3(0, 0, 1), at: () => [[0, TOP, now.lamp], [0, TOP + 0.5, now.lamp]], base: () => new THREE.Vector3(0, TOP, 0) },
-  book: { dir: new THREE.Vector3(1, 0, 0), at: () => [[now.book - dims.book.hw, TOP, 2.6], [now.book + dims.book.hw, TOP, 2.6]], base: () => new THREE.Vector3(0, TOP, 2.6) },
+  book: { dir: new THREE.Vector3(1, 0, 0), at: () => [[now.book - dims.book.hw, TOP, dims.pole.z], [now.book + dims.book.hw, TOP, dims.pole.z]], base: () => new THREE.Vector3(0, TOP, dims.pole.z) },
   cat: { dir: new THREE.Vector3(1, 0, 0), at: () => [[now.cat - 0.3, TOP + 0.25, dims.catZ], [now.cat + 0.4, TOP + 0.2, dims.catZ]], base: () => new THREE.Vector3(0, TOP + 0.2, dims.catZ) },
 };
 const ray = new THREE.Raycaster(), v = new THREE.Vector3();
@@ -323,7 +323,7 @@ function frame(ms) {
   if (!paused) step(dt);
   requestAnimationFrame(frame);
 }
-function step(dt) {
+function step(dt, draw = true) {
   T += dt;
   if (running && (state === 'play' || state === 'dying')) secs += dt;
 
@@ -358,7 +358,7 @@ function step(dt) {
   door.u.t.value = T; door.u.live.value = 1 - set;
   door.u.open.value += ((blocked ? 0 : 1) - door.u.open.value) * (1 - Math.exp(-dt * 9));
   renderer.shadowMap.needsUpdate = k < 1;
-  composer.render(dt);
+  if (draw) composer.render(dt);
 }
 refreshShadows();
 ui.moves(0, level.budget);

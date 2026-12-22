@@ -9,20 +9,20 @@ export const level = {
   budget: 3,
   par: 2,            // moves for three stars
   parTime: 60,       // seconds for two stars when over par
-  start: { lamp: 10, book: -1.2, cat: 4.6 },
-  range: { lamp: [4.6, 10], book: [-1.6, 1.6], cat: [4.4, 4.9] },
+  start: { lamp: 10, book: -1.2, cat: 4.3 },
+  range: { lamp: [4.6, 10], book: [-1.6, 1.6], cat: [4.2, 4.7] },
   spawn: { x: -7.6, y: TOP },
   door: { x: 7.6, w: 0.9, h: 1.7, y: TOP },
   bounds: [-9.6, 9.6],
 };
 
 export const dims = {
-  cabL: { x0: -9, x1: -4, y0: 0, y1: TOP, z0: 0.1, z1: 0.85 },
-  cabR: { x0: 4, x1: 9, y0: 0, y1: TOP, z0: 0.1, z1: 0.85 },
-  book: { hw: 1.25, y0: 3.9, y1: 4.1, z0: 2.1, z1: 3.0 },
-  cradle: { hw: 0.5, y0: 3.8, y1: 3.9, z0: 2.3, z1: 2.8 },
-  pole: { r: 0.08, y0: 0, y1: 3.8, z: 2.55 },
-  table: { x0: 4, x1: 5.5, y0: 3.84, y1: TOP, z0: 1.2, z1: 2.0 },
+  cabL: { x0: -9, x1: -4.35, y0: 0, y1: TOP, z0: 0.1, z1: 0.85 },
+  cabR: { x0: 4.35, x1: 9, y0: 0, y1: TOP, z0: 0.1, z1: 0.85 },
+  book: { hw: 1.1, y0: 3.8, y1: TOP, z0: 2.9, z1: 3.8 },
+  cradle: { hw: 0.5, y0: 3.7, y1: 3.8, z0: 3.1, z1: 3.6 },
+  pole: { r: 0.08, y0: 0, y1: 3.7, z: 3.35 },
+  table: { x0: 3.9, x1: 5.3, y0: 3.84, y1: TOP, z0: 1.2, z1: 2.0 },
   catZ: 1.6,
   // Ellipsoids relative to (cat.x, TOP, catZ): centre xyz, radii xyz
   cat: {

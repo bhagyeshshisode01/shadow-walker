@@ -198,7 +198,7 @@ export function buildRoom({ small }) {
   for (const x of [-0.37, -0.24]) { const e = mesh(new THREE.TorusGeometry(0.026, 0.008, 6, 14, Math.PI), inkM, x, 0.36, 0.215, cat, false); e.rotation.z = Math.PI; }
   mesh(new THREE.SphereGeometry(0.016, 10, 8), creamM, -0.305, 0.325, 0.222, cat, false);
   const collar = mesh(new THREE.TorusGeometry(0.13, 0.022, 8, 28), brassM, -0.22, 0.25, 0.07, cat, false); collar.rotation.set(1.2, 0.5, 0);
-  mesh(rbox(1.2, 0.012, 0.09, 0.005), darkM, 4.7, TOP + 0.002, dims.catZ, props, false);
+  mesh(rbox(1.2, 0.012, 0.09, 0.005), darkM, 4.45, TOP + 0.002, dims.catZ, props, false);
 
   /* ---- lamp ---- */
   const PIVOT = 11.4;

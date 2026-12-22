@@ -55,7 +55,7 @@ export function makeInk() {
         const l = Math.hypot(bx - ax, by - ay);
         if (l < 1e-5) continue;
         const px = (by - ay) / l, py = (ax - bx) / l; // outward normal of a CCW outline
-        e.push(px, py, -(px * ax + py * ay));
+        e.push(px, py, -(px * ax + py * ay), ax, ay, bx - ax, by - ay, l * l);
       }
       return Float32Array.from(e);
     });
@@ -66,9 +66,19 @@ export function makeInk() {
         let best = 2;
         for (const e of edges) {
           let d = -9;
-          for (let m = 0; m < e.length; m += 3) {
+          for (let m = 0; m < e.length; m += 8) {
             const v = e[m] * x + e[m + 1] * y + e[m + 2];
             if (v > d) { d = v; if (d >= best) break; }
+          }
+          // Just outside, use the true distance, or sharp corners would grow long spikes
+          if (d > 0 && d < 0.6 && d < best) {
+            let q = 9;
+            for (let m = 0; m < e.length; m += 8) {
+              const vx = x - e[m + 3], vy = y - e[m + 4];
+              const h = Math.max(0, Math.min(1, (vx * e[m + 5] + vy * e[m + 6]) / e[m + 7]));
+              q = Math.min(q, (vx - e[m + 5] * h) ** 2 + (vy - e[m + 6] * h) ** 2);
+            }
+            d = Math.sqrt(q);
           }
           if (d < best) best = d;
         }

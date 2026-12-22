@@ -3,9 +3,9 @@ import { slab } from './shadows.js';
 
 export const TUNE = {
   w: 0.36, h: 0.95,
-  run: 4.4, accel: 44, airAccel: 34,
-  gravity: 41, jump: 8.6,      // ~0.9 high, ~0.42 s in the air
-  grace: 0.46,                 // seconds Wisp survives without touching shadow
+  run: 5, accel: 44, airAccel: 34,
+  gravity: 41, jump: 8.9,      // ~0.95 high, ~0.43 s in the air
+  grace: 0.48,                 // seconds Wisp survives without touching shadow
   coyote: 0.06, buffer: 0.11,
   step: 0.34, ledge: 0.16,
 };
