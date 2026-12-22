@@ -35,7 +35,7 @@ export function makeInk() {
       vec2 w = vec2(noise(q*2.3+vec2(t*.35,0.)), noise(q*2.3+vec2(9.,t*.3)))-.5;
       float d = texture2D(map, uv + w*.055/vec2(${W}.,${H}.)).r;
       float n = fbm(q*1.6+t*.05);
-      float reach = mix(-1.5, 0., set) + (n-.5)*1.3*(1.-set);
+      float reach = -1.3*pow(1.-set,1.8) + (n-.5)*1.1*(1.-set);
       float aa = fwidth(d)*.8+.004;
       float a = smoothstep(aa,-aa,d-reach) * smoothstep(0.,.06,set);
       vec3 c = ${INK} * (.86 + .34*fbm(q*vec2(.9,2.2)+vec2(t*.04,-t*.03)));

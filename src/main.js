@@ -119,6 +119,7 @@ function endDrag() {
 }
 
 let hover = null;
+const capture = (e) => { try { canvas.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } };
 canvas.addEventListener('pointerdown', (e) => {
   if (state !== 'play') return;
   if (mode === '3d') {
@@ -129,19 +130,20 @@ canvas.addEventListener('pointerdown', (e) => {
     const p = axisAt(id, e.clientX, e.clientY);
     if (p === null) return;
     running = true;
-    drag = { id, from: want[id], off: want[id] - p, pointer: e.pointerId };
-    canvas.setPointerCapture(e.pointerId); canvas.classList.add('grabbing');
+    // Fingers are coarse and phones are small: move objects a little slower than the finger
+    drag = { id, from: want[id], p0: p, gain: e.pointerType === 'mouse' ? 1 : 0.6, pointer: e.pointerId };
+    capture(e); canvas.classList.add('grabbing');
   } else if (mode === '2d') {
     if (e.pointerType === 'mouse') return;
     if (e.clientY < innerHeight / 2) jumpQueued = true;
     else touches.set(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1);
-    canvas.setPointerCapture(e.pointerId);
+    capture(e);
   }
 });
 canvas.addEventListener('pointermove', (e) => {
   if (drag && e.pointerId === drag.pointer) {
     const p = axisAt(drag.id, e.clientX, e.clientY);
-    if (p !== null) want[drag.id] = clamp(p + drag.off, ...level.range[drag.id]);
+    if (p !== null) want[drag.id] = clamp(drag.from + (p - drag.p0) * drag.gain, ...level.range[drag.id]);
   } else if (touches.has(e.pointerId)) touches.set(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1);
   else if (e.pointerType === 'mouse') {
     hover = mode === '3d' && !locked() ? pick(e.clientX, e.clientY) : null;
@@ -174,14 +176,14 @@ let camX = level.spawn.x, dpr = 1;
 const tgt = new THREE.Vector3();
 function placeCamera(e, t) {
   const a = innerWidth / innerHeight, tall = clamp((1.25 - a) / 0.75, 0, 1);
-  const w3 = lerp(20.5, 14.6, tall), h3 = Math.max(12.2, w3 / a);
-  const yaw = lerp(0.62, 0.3, tall), pitch = lerp(0.2, 0.5, tall);
+  const w3 = lerp(20.5, 17.2, tall), h3 = Math.max(12.2, w3 / a);
+  const yaw = lerp(0.62, 0.26, tall), pitch = lerp(0.2, 0.56, tall);
   const h2 = a < 1 ? 16.5 : Math.max(11.6, Math.min(21.6 / a, 14.5));
   const half = (h2 * a) / 2, room2 = Math.max(0, 10.9 - half);
   const follow = clamp(camX, -room2, room2);
   const h = lerp(h3, h2, e), fov = lerp(36, 9, e);
   const y = yaw * (1 - e) + (calm ? 0 : Math.sin(t * 0.17) * 0.012 * (1 - e)), p = pitch * (1 - e);
-  tgt.set(lerp(lerp(0.4, 1.3, tall), follow, e), lerp(lerp(4.0, 3.3, tall), a < 1 ? 4.4 : 4.9, e), lerp(3.2, 0, e));
+  tgt.set(lerp(lerp(0.4, 0.45, tall), follow, e), lerp(lerp(4.0, 4.5, tall), a < 1 ? 4.4 : 4.9, e), lerp(3.2, 0, e));
   const dist = h / 2 / Math.tan(THREE.MathUtils.degToRad(fov / 2));
   camera.position.set(tgt.x + Math.sin(y) * Math.cos(p) * dist, tgt.y + Math.sin(p) * dist, tgt.z + Math.cos(y) * Math.cos(p) * dist);
   camera.fov = fov; camera.aspect = a;
@@ -291,7 +293,7 @@ function play(dt) {
     if (body.dead) { state = 'dying'; stateT = 0; bits.burn(body.x, body.y); ui.hint(''); }
     else if (atDoor(body, level.door)) {
       if (blocked) ui.hint('The cat’s shadow is covering the way out', 2.5);
-      else { state = 'exiting'; stateT = 0; body.vx = 0; bits.gold(level.door.x, TOP); }
+      else { state = 'exiting'; stateT = 0; body.vx = 0; keys.clear(); touches.clear(); ui.touch(false, false); ui.hint(''); bits.gold(level.door.x, TOP); }
     }
   } else { body.jumped = false; body.landed = 0; acc = 0; }
 
@@ -326,11 +328,12 @@ function frame(ms) {
 function step(dt, draw = true) {
   T += dt;
   if (running && (state === 'play' || state === 'dying')) secs += dt;
+  ui.clock(secs);
 
   const rate = dt / (calm ? 0.3 : 1.05);
   if (mode === 'to2d' && (k = Math.min(1, k + rate)) === 1) {
     mode = '2d'; canvas.classList.remove('can-grab'); hover = null;
-    if (!taught2) { taught2 = true; ui.hint(matchMedia('(pointer: coarse)').matches ? 'Hold a side to walk. Tap up here to jump.' : 'Arrow keys to walk, up to jump', 5); }
+    if (!taught2) { taught2 = true; ui.hint(matchMedia('(pointer: coarse)').matches ? 'Hold a side to walk, tap up top to jump' : 'Arrow keys to walk, up to jump', 5); }
   }
   if (mode === 'to3d' && (k = Math.max(0, k - rate)) === 0) mode = '3d';
 
@@ -349,6 +352,7 @@ function step(dt, draw = true) {
   const seen = 1 - smoothstep(k, 0.08, 0.62), set = smoothstep(k, 0.4, 1);
   for (const m of room.faders) m.opacity = seen;
   room.props.visible = seen > 0.004 || k < 1; room.side.visible = seen > 0.004;
+  room.floor.material.opacity = 1 - smoothstep(k, 0.55, 0.98);
   ink.mesh.visible = k > 0.3; ink.u.set.value = set; ink.u.t.value = calm ? 0 : T;
   room.spot.shadow.intensity = 1 - smoothstep(k, 0.86, 1);
   room.wall.material.emissiveIntensity = set * 0.2;

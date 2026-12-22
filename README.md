@@ -8,3 +8,5 @@ Built with Vite and Three.js for [oddbloop](https://theoddbloop.in). Work in pro
 npm install
 npm run dev
 ```
+
+`npm run check` plays Level 1 with the real physics and confirms the puzzle still needs exactly two moves.

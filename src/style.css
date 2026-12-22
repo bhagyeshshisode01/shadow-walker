@@ -64,6 +64,14 @@ kbd { position: absolute; left: calc(100% + 18px); font: inherit; font-size: 13p
   #mode { width: 200px; }
   #moves { right: calc(100% + 14px); gap: 5px; }
   #moves i { width: 11px; height: 11px; }
+  #hint { font-size: 13px; }
+}
+/* Short screens (phones on their side): keep the middle clear */
+@media (max-height: 480px) {
+  #dock { bottom: calc(10px + var(--b)); }
+  #mode { height: 50px; }
+  #touch span { bottom: calc(14px + var(--b)); }
+  #hint, [data-mode='2d'] #hint { bottom: calc(70px + var(--b)); }
 }
 
 #win { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(18, 14, 25, .5); animation: fade .4s; }

@@ -80,7 +80,7 @@ export function buildRoom({ small }) {
   /* ---- floor and side wall ---- */
   const floorTex = planks();
   floorTex.repeat.set(3, 3);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.7 }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.7, alphaHash: true }));
   floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 15); floor.receiveShadow = true;
   scene.add(floor);
   // Seen only in 2D: the cut edge of the floor
@@ -170,7 +170,7 @@ export function buildRoom({ small }) {
   const coverM = hot({ color: '#ffffff', map: cover(), emissive: '#ffffff', emissiveMap: null, emissiveIntensity: 0 });
   mesh(rbox(B.hw * 2, 0.045, bd, 0.02), bookM, 0, B.y1 - 0.0225, bz, book);
   mesh(rbox(B.hw * 2, 0.045, bd, 0.02), bookM, 0, B.y0 + 0.0225, bz, book);
-  mesh(rbox(B.hw * 2 - 0.1, bh - 0.06, bd - 0.1, 0.01), mat({ color: '#eadfc6' }), 0, by, bz + 0.02, book);
+  mesh(rbox(B.hw * 2 - 0.04, bh - 0.06, bd - 0.06, 0.01), mat({ color: '#eadfc6' }), 0, by, bz + 0.02, book);
   mesh(rbox(B.hw * 2, bh, 0.07, 0.03), bookM, 0, by, B.z0 + 0.035, book);
   const face = mesh(new THREE.PlaneGeometry(B.hw * 2 - 0.05, bd - 0.05), coverM, 0, B.y1 + 0.003, bz, book, false); face.rotation.x = -Math.PI / 2;
   const C = dims.cradle;
@@ -259,5 +259,5 @@ export function buildRoom({ small }) {
   arrows.book = makeArrows(book, new THREE.Vector3(0, B.y1 + 0.02, bz), 'x', B.hw + 0.45);
   arrows.cat = makeArrows(cat, new THREE.Vector3(0.03, 0.28, 0), 'x', 0.95);
 
-  return { scene, props, faders, wall, frameM, side, lamp, head, bulb, bulbM, inner, spot, spill, ambient, moon, book, cat, arrows, drop, PIVOT, hotMats: { lamp: shadeM, book: bookM, cat: catM }, GOLD };
+  return { scene, floor, props, faders, wall, frameM, side, lamp, head, bulb, bulbM, inner, spot, spill, ambient, moon, book, cat, arrows, drop, PIVOT, hotMats: { lamp: shadeM, book: bookM, cat: catM }, GOLD };
 }
