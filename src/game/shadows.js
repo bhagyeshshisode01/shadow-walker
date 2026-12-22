@@ -1,5 +1,4 @@
 // Analytic shadows: project points from the lamp onto the wall z = 0 and take the outline.
-import { solids, level, TOP } from './level1.js';
 
 export function project(L, v) {
   const t = L[2] / (L[2] - v[2]);
@@ -22,15 +21,6 @@ export function hull(points) {
   return [...half(p), ...half(p.reverse())];
 }
 
-export function shadowPolys(state) {
-  const L = [0, TOP, state.lamp];
-  return solids(state).map(({ id, pts }) => {
-    const poly = hull(pts.map((v) => project(L, v)));
-    const xs = poly.map((q) => q[0]);
-    return { id, poly, x0: Math.min(...xs), x1: Math.max(...xs) };
-  });
-}
-
 /** Vertical extent [min, max] of a convex polygon inside the slab a..b, or null. */
 export function slab(s, a, b) {
   if (s.x1 <= a || s.x0 >= b) return null;
@@ -47,11 +37,3 @@ export function slab(s, a, b) {
   return hi > lo ? [lo, hi] : null;
 }
 
-/** How much of the doorway's width the cat's shadow hides (0..1). */
-export function doorCover(polys) {
-  const { x, w } = level.door;
-  let x0 = Infinity, x1 = -Infinity;
-  for (const s of polys) if (s.id === 'cat') { x0 = Math.min(x0, s.x0); x1 = Math.max(x1, s.x1); }
-  return Math.max(0, Math.min(x1, x + w / 2) - Math.max(x0, x - w / 2)) / w;
-}
-export const DOOR_BLOCKED = 0.16;

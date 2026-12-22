@@ -26,8 +26,6 @@ button:focus-visible { outline: 3px solid var(--glow); outline-offset: 3px; }
 #restart svg { width: 21px; transition: rotate .6s var(--spring); }
 svg path { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 #restart:hover svg { rotate: 40deg; } #restart:active { scale: .88; }
-#restart.nudge { background: var(--hot); animation: nudge 1.4s var(--spring) infinite; }
-@keyframes nudge { 0%, 60% { scale: 1; } 75% { scale: 1.12; } }
 
 #hint { position: absolute; left: 50%; bottom: calc(96px + var(--b)); translate: -50% 8px; margin: 0; padding: 9px 16px; border-radius: 12px; background: var(--panel); text-align: center; width: max-content; max-width: calc(100vw - 32px); opacity: 0; transition: opacity .25s, translate .5s var(--spring); pointer-events: none; }
 #hint.on { opacity: 1; translate: -50% 0; }
@@ -39,11 +37,10 @@ svg path { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: 
 #mode span { position: relative; align-self: center; text-align: center; font-size: 15px; font-weight: 700; color: var(--mute); transition: color .25s; }
 [data-mode='3d'] .m3, [data-mode='2d'] .m2 { color: var(--plum) !important; }
 [data-mode='2d'] #mode b { translate: 100% 0; }
-#moves { position: absolute; right: calc(100% + 18px); display: flex; gap: 8px; }
-#moves i { width: 13px; height: 13px; border-radius: 50%; background: var(--hot); box-shadow: 0 0 0 3px rgba(24, 18, 34, .82); transition: scale .5s var(--spring), background .25s; }
-#moves i.used { background: #4b3f5e; scale: .72; }
-#moves.shake { animation: shake .4s; }
-@keyframes shake { 20%, 60% { translate: -5px 0; } 40%, 80% { translate: 5px 0; } }
+#keys { position: absolute; right: calc(100% + 14px); display: flex; gap: 2px; background: var(--panel); border-radius: 99px; padding: 8px 10px; }
+#keys svg { width: 26px; height: 26px; color: #6d5f82; transition: color .25s, scale .6s var(--spring); }
+#keys svg.on { color: var(--glow); scale: 1.12; }
+#key path { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 kbd { position: absolute; left: calc(100% + 18px); font: inherit; font-size: 13px; color: var(--mute); background: var(--panel); border-radius: 8px; padding: 6px 12px; box-shadow: 0 2px 0 var(--line); }
 
 #touch { display: none; }
@@ -62,8 +59,8 @@ kbd { position: absolute; left: calc(100% + 18px); font: inherit; font-size: 13p
   #clock { padding: 0 10px; min-width: 56px; }
   kbd { display: none; }
   #mode { width: 200px; }
-  #moves { right: calc(100% + 14px); gap: 5px; }
-  #moves i { width: 11px; height: 11px; }
+  #keys { right: calc(100% + 8px); padding: 8px 6px; gap: 0; }
+  #keys svg { width: 23px; }
   #hint { font-size: 13px; }
 }
 /* Short screens (phones on their side): keep the middle clear */

@@ -1,6 +1,6 @@
 // Everything that lives flat on the wall: ink shadows, the doorway, Wisp and particles.
 import * as THREE from 'three';
-import { level, TOP } from '../game/level1.js';
+import { level } from '../game/level1.js';
 
 const NOISE = `
   float hash(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
@@ -93,9 +93,9 @@ export function makeInk() {
 /* ---- the exit ---- */
 export function makeDoor() {
   const D = level.door;
-  const u = { t: { value: 0 }, open: { value: 1 }, burst: { value: 0 }, cat: { value: new THREE.Vector4(0, 0, 0.1, 0.1) }, live: { value: 1 } };
+  const u = { t: { value: 0 }, open: { value: 1 }, burst: { value: 0 } };
   const mesh = flat(5, 5, u, `
-    uniform float t, open, burst, live; uniform vec4 cat;
+    uniform float t, open, burst;
     float arch(vec2 p, float w, float h){
       vec2 q = vec2(abs(p.x), p.y - (h-w)); 
       return q.y > 0. ? length(q)-w : max(q.x-w, -p.y);
@@ -108,10 +108,10 @@ export function makeDoor() {
       float lines = .5+.5*sin(p.y*7.-t*1.6+noise(p*3.)*3.);
       vec3 gold = vec3(.90,.545,.107);
       vec3 inside = mix(gold*1.15, vec3(1.9,1.45,.62), smoothstep(1.5,.0,length(p-vec2(0.,.55))*1.35)) * (.94+.10*lines);
-      inside *= mix(.13, 1.+burst*1.6, open);
-      // while the room is live, the cat's shadow visibly creeps across the doorway
-      float c = smoothstep(1.05,.95,length((p+vec2(${D.x.toFixed(3)},${TOP.toFixed(3)})-cat.xy)/cat.zw));
-      inside = mix(inside, ${INK}*1.6, c*live);
+      inside *= mix(.10, 1.+burst*1.6, open);
+      // locked: a keyhole glows in a dark door
+      vec2 k = p-vec2(0.,.72); float hole = min(length(k-vec2(0.,.07))-.085, max(abs(k.x)-.035-max(0.,-k.y)*.22, abs(k.y+.08)-.12));
+      inside += vec3(1.7,1.1,.4)*smoothstep(.012,-.012,hole)*(1.-open);
       float rim = smoothstep(.075,.055,abs(d-.04))*step(0.,p.y);
       float glow = exp(-max(d,0.)*2.6)*(.42+.05*sin(t*1.9))*open*(1.+burst*2.);
       glow *= smoothstep(-.9,.1,p.y);
@@ -122,6 +122,29 @@ export function makeDoor() {
       gl_FragColor = vec4(col, a);
     }`, 0.022, 2);
   mesh.position.set(D.x, D.y + 2.5 - 0.8, 0.022);
+  return { mesh, u };
+}
+
+/* ---- a key: glowing, floating on the wall ---- */
+export function makeKey({ x, y }) {
+  const u = { t: { value: 0 }, a: { value: 1 } };
+  const mesh = flat(2.4, 2.4, u, `
+    uniform float t, a;
+    float bx(vec2 p, vec2 b){ vec2 d = abs(p)-b; return length(max(d,0.))+min(max(d.x,d.y),0.); }
+    void main(){
+      vec2 p = vP - vec2(0., sin(t*1.7)*.05);
+      float s = sin(t*1.1)*.16; p = mat2(cos(s),-sin(s),sin(s),cos(s))*p;
+      float d = abs(length(p-vec2(0.,.2))-.125)-.042;
+      d = min(d, bx(p-vec2(0.,-.13), vec2(.036,.22)));
+      d = min(d, bx(p-vec2(.085,-.29), vec2(.075,.032)));
+      d = min(d, bx(p-vec2(.07,-.18), vec2(.055,.03)));
+      float body = smoothstep(.012,-.012,d), rim = smoothstep(.055,.035,d);
+      float glow = exp(-max(d,0.)*5.)*(.5+.08*sin(t*2.3))*smoothstep(1.2,.7,length(vP));
+      vec3 c = mix(vec3(.95,.55,.10), vec3(.22,.10,.03), rim);
+      c = mix(c, vec3(1.7,1.12,.36), body);
+      gl_FragColor = vec4(c, max(max(rim*.9, body), glow)*a);
+    }`, 0.045, 4);
+  mesh.position.set(x, y, 0.045);
   return { mesh, u };
 }
 

@@ -3,11 +3,11 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { level, TOP, dims, stars } from './game/level1.js';
-import { shadowPolys, doorCover, DOOR_BLOCKED } from './game/shadows.js';
-import { Body, STEP, TUNE, atDoor } from './game/physics.js';
+import { level, solid, stars, MOVABLE } from './game/level1.js';
+import { cast, hold, ride, touches, atDoor, doorHidden, RIDE_STEP } from './game/world.js';
+import { Body, STEP, TUNE } from './game/physics.js';
 import { buildRoom } from './view/room.js';
-import { makeInk, makeDoor, makeWisp, makeParticles, makeBeam } from './view/wallart.js';
+import { makeInk, makeDoor, makeKey, makeWisp, makeParticles, makeBeam } from './view/wallart.js';
 import { ui } from './ui.js';
 
 const canvas = document.getElementById('scene');
@@ -27,7 +27,8 @@ const room = buildRoom({ small });
 const { scene } = room;
 const ink = makeInk(), door = makeDoor(), wisp = makeWisp(), bits = makeParticles(), beam = makeBeam(small);
 scene.add(ink.mesh, door.mesh, wisp.mesh, bits.points, beam.dust);
-scene.add(beam.cone);
+const keyArt = level.keys.map(makeKey);
+scene.add(beam.cone, ...keyArt.map((q) => q.mesh));
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: small ? 2 : 4 }));
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 0.65, 1.0);
 composer.addPass(new RenderPass(scene, camera));
@@ -35,58 +36,102 @@ composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
 /* ---- state ---- */
-const want = { ...level.start };   // where the player put things
-const now = { ...level.start };    // eased positions actually shown
+const ALL = (1 << level.keys.length) - 1;
+const want = { ...level.start };   // where the player is dragging things
+let now = { ...level.start };      // where they actually are; Wisp can hold them back
 let mode = '3d';                   // 3d | to2d | 2d | to3d
 let k = 0;                         // 0 = room, 1 = wall
-let used = 0, secs = 0, running = false, state = 'play'; // play | dying | exiting | won
-let stateT = 0, drag = null, blocked = false, taught = false;
-const body = new Body(shadowPolys(now), level.spawn, level.bounds);
-const keys = new Set(), touches = new Map();
-let jumpQueued = false;
+let secs = 0, running = false, state = 'play'; // play | dying | exiting | won
+let stateT = 0, drag = null, hidden = false, taught = false, rewind = false;
+let got = 0, turns = 0;            // keys held (bits), rearrangements used
+let switchSoon = false, jumpQueued = false, blockedAt = -9;
+const body = new Body(cast(level, now), level.spawn, level.bounds);
+let grip = hold(body.polys, body.x, body.y);         // the shadow Wisp stands on
+let save = { x: body.x, y: body.y, got: 0 };         // where he returns if the light gets him
+let walked = { ...now };                             // the room as it was on the last walk
+const keys = new Set(), fingers = new Map();
 
-const locked = () => used >= level.budget;
-function refreshShadows() {
-  body.polys = shadowPolys(now);
-  const cats = body.polys.filter((s) => s.id === 'cat');
-  const x0 = Math.min(...cats.map((s) => s.x0)), x1 = Math.max(...cats.map((s) => s.x1));
-  const top = Math.max(...cats[0].poly.map((p) => p[1]));
-  door.u.cat.value.set((x0 + x1) / 2, TOP + (top - TOP) / 2, (x1 - x0) / 2, (top - TOP) / 2 + 0.05);
-  blocked = doorCover(body.polys) > DOOR_BLOCKED;
+const refresh = () => { hidden = doorHidden(level, body.polys) > 0.3; };
+function collect() {
+  level.keys.forEach((q, i) => {
+    if (got & (1 << i) || !touches(q, body.x, body.y)) return;
+    got |= 1 << i; ui.keys(got); bits.gold(q.x, q.y - 0.6);
+    if (got === ALL) ui.hint('The door is open', 2.5);
+  });
 }
 
 function toggle() {
-  if (state !== 'play') return;
+  if (state !== 'play' || rewind) return;
   running = true;
   if (mode === '3d' || mode === 'to3d') {
-    endDrag();
-    Object.assign(now, want); refreshShadows();
+    endDrag(); Object.assign(want, now);
+    if (MOVABLE.some((id) => Math.abs(now[id] - walked[id]) > 0.05)) turns++;
+    walked = { ...now };
     ink.bake(body.polys);
-    body.reset(); bits.clear(); jumpQueued = false;
+    body.place(grip); save = { x: body.x, y: body.y, got }; bits.clear(); jumpQueued = false;
     mode = 'to2d'; ui.setMode('2d'); ui.hint('');
-  } else {
+  } else if (!body.grounded) switchSoon = true;      // wait for his feet to touch a shadow
+  else {
+    const g = hold(body.polys, body.x, body.y);
+    if (!g) return;
+    grip = g; body.vx = 0; switchSoon = false;
     mode = 'to3d'; ui.setMode('3d'); ui.hint('');
-    keys.clear(); touches.clear(); ui.touch(false, false);
-    if (locked()) { ui.hint('No moves left. Walk it, or restart.', 4); ui.nudge(true); }
+    keys.clear(); fingers.clear(); ui.touch(false, false);
   }
 }
 
 function restart() {
   endDrag();
   Object.assign(want, level.start);
-  used = 0; secs = 0; running = false; state = 'play';
-  body.reset(); bits.clear(); keys.clear(); touches.clear();
+  rewind = true; walked = { ...level.start };
+  got = 0; turns = 0; secs = 0; running = false; state = 'play'; switchSoon = false;
+  body.place(level.spawn); bits.clear(); keys.clear(); fingers.clear();
   if (mode !== '3d') mode = 'to3d';
-  ui.setMode('3d'); ui.moves(0, level.budget); ui.closeWin(); ui.nudge(false); ui.touch(false, false);
-  Object.assign(wisp.u.burn, { value: 0 }); wisp.u.glow.value = 0; wisp.mesh.scale.setScalar(1); door.u.burst.value = 0;
+  ui.setMode('3d'); ui.keys(0); ui.closeWin(); ui.touch(false, false);
+  wisp.u.burn.value = 0; wisp.u.glow.value = 0; wisp.mesh.scale.setScalar(1); door.u.burst.value = 0;
   ui.hint('Drag anything red', 5);
 }
 
+/** Move the room towards where the player is dragging it, carrying Wisp on his shadow. */
+function moveRoom(dt) {
+  if (rewind) {
+    let far = 0;
+    for (const id of MOVABLE) { now[id] += (want[id] - now[id]) * (1 - Math.exp(-dt * 9)); far = Math.max(far, Math.abs(want[id] - now[id])); }
+    if (far < 0.01 && mode === '3d') { now = { ...level.start }; rewind = false; }
+    body.polys = cast(level, now); body.place(level.spawn);
+    if (!rewind) grip = hold(body.polys, body.x, body.y);
+    refresh();
+    return;
+  }
+  if (mode !== '3d') return;
+  for (const id of MOVABLE) {
+    const d = want[id] - now[id];
+    if (Math.abs(d) < 1e-4) continue;
+    const go = Math.abs(d) < 0.004 ? d : d * (1 - Math.exp(-dt * 16)), n = Math.ceil(Math.abs(go) / RIDE_STEP), from = now[id];
+    for (let i = 1; i <= n; i++) {
+      const next = { ...now, [id]: from + (go * i) / n }, polys = cast(level, next), g = ride(level, polys, grip);
+      if (!g) { // Wisp would be squashed, so the object refuses to move
+        want[id] = now[id];
+        if (T - blockedAt > 0.5) { W.sv -= 4; W.ev -= 5; ui.hint('Wisp is in the way', 1.8); }
+        blockedAt = T;
+        break;
+      }
+      now = next; grip = g; body.polys = polys; body.x = g.x; body.y = g.y;
+      collect();
+    }
+    refresh();
+  }
+}
+
 /* ---- dragging, along one axis per object ---- */
+const mid = (id) => { const b = solid(id).parts[0]; return { hw: b[1], y: (b[2] + b[3]) / 2, z: (b[4] + b[5]) / 2 }; };
+const slider = (id) => {
+  const { hw, y, z } = mid(id);
+  return { dir: new THREE.Vector3(1, 0, 0), at: () => [[now[id] - hw, y, z], [now[id] + hw, y, z]], base: () => new THREE.Vector3(0, y, z) };
+};
 const AXES = {
-  lamp: { dir: new THREE.Vector3(0, 0, 1), at: () => [[0, TOP, now.lamp], [0, TOP + 0.5, now.lamp]], base: () => new THREE.Vector3(0, TOP, 0) },
-  book: { dir: new THREE.Vector3(1, 0, 0), at: () => [[now.book - dims.book.hw, TOP, dims.pole.z], [now.book + dims.book.hw, TOP, dims.pole.z]], base: () => new THREE.Vector3(0, TOP, dims.pole.z) },
-  cat: { dir: new THREE.Vector3(1, 0, 0), at: () => [[now.cat - 0.3, TOP + 0.25, dims.catZ], [now.cat + 0.4, TOP + 0.2, dims.catZ]], base: () => new THREE.Vector3(0, TOP + 0.2, dims.catZ) },
+  ly: { dir: new THREE.Vector3(0, 1, 0), at: () => [[now.lx, now.ly - 0.2, level.lampZ], [now.lx, now.ly + 0.4, level.lampZ]], base: () => new THREE.Vector3(now.lx, 0, level.lampZ) },
+  book: slider('book'), stool: slider('stool'),
 };
 const ray = new THREE.Raycaster(), v = new THREE.Vector3();
 const toScreen = (p) => { v.set(...p).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; };
@@ -110,33 +155,27 @@ function axisAt(id, x, y) {
 }
 function endDrag() {
   if (!drag) return;
-  const { id, from } = drag;
-  drag = null; canvas.classList.remove('grabbing');
-  if (Math.abs(want[id] - from) < 0.05) { want[id] = from; return; }
-  used++; taught = true;
-  ui.moves(used, level.budget);
-  if (locked()) ui.hint('That was your last move', 3); else ui.hint('');
+  drag = null; taught = true; canvas.classList.remove('grabbing');
 }
 
 let hover = null;
 const capture = (e) => { try { canvas.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } };
 canvas.addEventListener('pointerdown', (e) => {
-  if (state !== 'play') return;
+  if (state !== 'play' || rewind) return;
   if (mode === '3d') {
     if (drag) return;
     const id = pick(e.clientX, e.clientY, e.pointerType !== 'mouse');
     if (!id) return;
-    if (locked()) { ui.shake(); ui.nudge(true); ui.hint('No moves left. Walk it, or restart.', 3); return; }
     const p = axisAt(id, e.clientX, e.clientY);
     if (p === null) return;
-    running = true;
+    running = true; if (T - blockedAt > 2) ui.hint('');
     // Fingers are coarse and phones are small: move objects a little slower than the finger
     drag = { id, from: want[id], p0: p, gain: e.pointerType === 'mouse' ? 1 : 0.6, pointer: e.pointerId };
     capture(e); canvas.classList.add('grabbing');
   } else if (mode === '2d') {
     if (e.pointerType === 'mouse') return;
     if (e.clientY < innerHeight / 2) jumpQueued = true;
-    else touches.set(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1);
+    else fingers.set(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1);
     capture(e);
   }
 });
@@ -144,13 +183,13 @@ canvas.addEventListener('pointermove', (e) => {
   if (drag && e.pointerId === drag.pointer) {
     const p = axisAt(drag.id, e.clientX, e.clientY);
     if (p !== null) want[drag.id] = clamp(drag.from + (p - drag.p0) * drag.gain, ...level.range[drag.id]);
-  } else if (touches.has(e.pointerId)) touches.set(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1);
+  } else if (fingers.has(e.pointerId)) fingers.set(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1);
   else if (e.pointerType === 'mouse') {
-    hover = mode === '3d' && !locked() ? pick(e.clientX, e.clientY) : null;
+    hover = mode === '3d' ? pick(e.clientX, e.clientY) : null;
     canvas.classList.toggle('can-grab', !!hover);
   }
 });
-const lift = (e) => { if (drag && e.pointerId === drag.pointer) endDrag(); touches.delete(e.pointerId); };
+const lift = (e) => { if (drag && e.pointerId === drag.pointer) endDrag(); fingers.delete(e.pointerId); };
 canvas.addEventListener('pointerup', lift);
 canvas.addEventListener('pointercancel', lift);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -166,7 +205,7 @@ addEventListener('keydown', (e) => {
   else keys.add(e.code);
 });
 addEventListener('keyup', (e) => { if (e.code === 'Space' && state !== 'won') e.preventDefault(); keys.delete(e.code); });
-addEventListener('blur', () => { keys.clear(); touches.clear(); endDrag(); });
+addEventListener('blur', () => { keys.clear(); fingers.clear(); endDrag(); });
 ui.mode.addEventListener('click', () => { toggle(); ui.mode.blur(); });
 ui.restart.addEventListener('click', () => { restart(); ui.restart.blur(); });
 ui.again.addEventListener('click', restart);
@@ -177,7 +216,7 @@ const tgt = new THREE.Vector3();
 function placeCamera(e, t) {
   const a = innerWidth / innerHeight, tall = clamp((1.25 - a) / 0.75, 0, 1);
   const w3 = lerp(20.5, 17.2, tall), h3 = Math.max(12.2, w3 / a);
-  const yaw = lerp(0.62, 0.26, tall), pitch = lerp(0.2, 0.56, tall);
+  const yaw = lerp(0.7, 0.3, tall), pitch = lerp(0.31, 0.56, tall);
   const h2 = a < 1 ? 16.5 : Math.max(11.6, Math.min(21.6 / a, 14.5));
   const half = (h2 * a) / 2, room2 = Math.max(0, 10.9 - half);
   const follow = clamp(camX, -room2, room2);
@@ -201,38 +240,31 @@ function resize(max) {
 }
 addEventListener('resize', () => resize(dprCap));
 
-/* ---- lamp swing ---- */
-const swing = { x: 0, v: 0, last: now.lamp };
-function placeProps(t, dt) {
-  let moved = false;
-  for (const id of ['lamp', 'book', 'cat']) {
-    const d = want[id] - now[id];
-    if (Math.abs(d) > 1e-4) { now[id] += d * (1 - Math.exp(-dt * 16)); moved = true; } else now[id] = want[id];
-  }
-  const e = 1 - k, vel = (now.lamp - swing.last) / Math.max(dt, 1e-3);
-  swing.last = now.lamp;
-  swing.v += (-swing.x * 26 - swing.v * 2.6 - clamp(vel, -14, 14) * 0.05) * dt; swing.x += swing.v * dt;
-  const idle = calm ? 0 : 1;
-  const ax = (swing.x + Math.sin(t * 0.9) * 0.005 * idle) * e, az = Math.sin(t * 0.7) * 0.012 * idle * e;
-  room.lamp.position.z = now.lamp; room.lamp.rotation.set(ax, 0, az);
-  room.book.position.x = now.book; room.cat.position.x = now.cat;
+/* ---- lamp sway and everything that follows the room ---- */
+function placeProps(t) {
+  const e = 1 - k, idle = calm ? 0 : e, drop = room.PIVOT - now.ly;
+  room.lamp.rotation.set(Math.sin(t * 0.9) * 0.006 * idle, 0, Math.sin(t * 0.7) * 0.011 * idle);
+  room.head.position.y = -drop;
+  room.cord.scale.y = drop - 0.5; room.cord.position.y = -(drop - 0.5) / 2;
+  room.book.position.x = now.book; room.stool.position.x = now.stool;
+  room.pendulum.rotation.z = calm ? 0 : Math.sin(t * 3.1) * 0.09;
+  room.minute.rotation.z = -t * 0.1;
   room.scene.updateMatrixWorld();
   room.head.getWorldPosition(room.spot.position);
   const flick = calm ? 1 : 1 + 0.018 * Math.sin(t * 11.3) * Math.sin(t * 3.7) + 0.012 * Math.sin(t * 23);
-  room.spot.intensity = 3.6 * now.lamp * lerp(flick, 1, k);
-  room.spill.position.copy(room.spot.position).add(v.set(0, -2.2, -0.6)); room.spill.intensity = 9 * flick * e;
-  beam.cone.position.copy(room.spot.position); beam.cone.rotation.set(-0.1 + ax, 0, 0);
+  room.spot.intensity = 3.6 * level.lampZ * lerp(flick, 1, k);
+  room.spill.position.copy(room.spot.position).add(v.set(0, -1.2, -0.8)); room.spill.intensity = 7 * flick * e;
+  beam.cone.position.copy(room.spot.position); beam.cone.rotation.set(-0.1, 0, 0);
   beam.du.lamp.value.copy(room.spot.position);
-  if (moved) refreshShadows();
 }
 
-const ARROWS = room.arrows, pulse = { lamp: 0, book: 0, cat: 0 };
+const ARROWS = room.arrows, pulse = { ly: 0, book: 0, stool: 0 };
 function placeArrows(t, dt) {
-  ARROWS.lamp.g.position.z = now.lamp;
+  ARROWS.ly.g.position.y = now.ly;
   for (const id in ARROWS) {
     const A = ARROWS[id], [lo, hi] = level.range[id], on = drag?.id === id || hover === id;
     pulse[id] += ((on ? 1 : 0) - pulse[id]) * (1 - Math.exp(-dt * 14));
-    const vis = mode === '3d' && !locked() && state === 'play' ? 1 : 0;
+    const vis = mode === '3d' && state === 'play' ? 1 : 0;
     A.m.opacity += (vis * (taught ? 0.55 + pulse[id] * 0.45 : 0.95) - A.m.opacity) * (1 - Math.exp(-dt * 12));
     A.g.visible = A.m.opacity > 0.02;
     const bob = calm ? 0 : Math.sin(t * 3.4) * 0.07;
@@ -241,7 +273,7 @@ function placeArrows(t, dt) {
       const end = s < 0 ? now[id] - lo : hi - now[id];
       c.scale.setScalar((1 + pulse[id] * 0.35) * smoothstep(end, 0, 0.15) + 1e-3);
     }
-    if (id === 'lamp') room.hotMats.lamp.color.set('#e8553a').multiplyScalar(1 + pulse.lamp * 0.35);
+    if (id === 'ly') room.hotMats.ly.color.set('#e8553a').multiplyScalar(1 + pulse.ly * 0.35);
     else room.hotMats[id].emissiveIntensity = 0.16 + pulse[id] * 0.4;
   }
 }
@@ -278,30 +310,33 @@ function play(dt) {
     let dir = 0;
     if (keys.has('ArrowLeft') || keys.has('KeyA')) dir--;
     if (keys.has('ArrowRight') || keys.has('KeyD')) dir++;
-    for (const d of touches.values()) dir = d;
-    ui.touch([...touches.values()].includes(-1), [...touches.values()].includes(1));
+    for (const d of fingers.values()) dir = d;
+    ui.touch([...fingers.values()].includes(-1), [...fingers.values()].includes(1));
     acc += dt;
     let jumped = false, landed = 0;
     while (acc >= STEP) {
       acc -= STEP;
       body.update(dir, jumpQueued); jumpQueued = false;
       jumped ||= body.jumped; landed = Math.max(landed, body.landed);
-      if (body.dead || (!blocked && atDoor(body, level.door))) break;
+      collect();
+      if (body.dead || (got === ALL && !hidden && body.grounded && atDoor(level.door, body.x, body.y))) break;
     }
     body.jumped = jumped; body.landed = landed;
     if (dir) ui.hint('');
     if (body.dead) { state = 'dying'; stateT = 0; bits.burn(body.x, body.y); ui.hint(''); }
-    else if (atDoor(body, level.door)) {
-      if (blocked) ui.hint('The cat’s shadow is covering the way out', 2.5);
-      else { state = 'exiting'; stateT = 0; body.vx = 0; keys.clear(); touches.clear(); ui.touch(false, false); ui.hint(''); bits.gold(level.door.x, TOP); }
+    else if (body.grounded && atDoor(level.door, body.x, body.y)) {
+      if (got !== ALL) ui.hint('Locked. Find both keys', 2);
+      else if (hidden) ui.hint('A shadow is covering the door', 2);
+      else { state = 'exiting'; stateT = 0; body.vx = 0; keys.clear(); fingers.clear(); ui.touch(false, false); ui.hint(''); bits.gold(level.door.x, level.door.y); }
     }
+    if (switchSoon && body.grounded && state === 'play') toggle();
   } else { body.jumped = false; body.landed = 0; acc = 0; }
 
   stateT += dt;
   if (state === 'dying') {
     wisp.u.burn.value = Math.min(1.6, 0.5 + stateT * 3.2);
     if (stateT > 0.8) {
-      state = 'play'; body.reset(); wisp.u.burn.value = 1.1; bits.puff(body.x, body.y, 10);
+      state = 'play'; switchSoon = false; body.place(save); got = save.got; ui.keys(got); wisp.u.burn.value = 1.1; bits.puff(body.x, body.y, 10);
       ui.hint('Stay in the shadows', 1.8);
     }
   } else if (state === 'exiting') {
@@ -309,12 +344,12 @@ function play(dt) {
     body.x = lerp(body.x, level.door.x, 0.2); wisp.u.glow.value = q;
     wisp.mesh.scale.setScalar(Math.max(0.001, 1 - ease(q)));
     door.u.burst.value = Math.sin(Math.min(1, stateT / 1.1) * Math.PI);
-    if (stateT > 1.15) { state = 'won'; ui.win(stars(used, secs), used, secs); }
+    if (stateT > 1.15) { state = 'won'; ui.win(stars(turns), turns, level.par, secs); }
   }
 }
 
 /* ---- loop ---- */
-let taught2 = false, paused = false; // paused: dev tests drive step() themselves
+let taught2 = false, taught3 = false, paused = false; // paused: dev tests drive step() themselves
 let last = performance.now(), T = 0, acc = 0, dprCap = small ? 1.75 : 1.6, slow = 0, frames = 0;
 function frame(ms) {
   const raw = (ms - last) / 1000, dt = clamp(raw, 0, 0.05);
@@ -335,10 +370,14 @@ function step(dt, draw = true) {
     mode = '2d'; canvas.classList.remove('can-grab'); hover = null;
     if (!taught2) { taught2 = true; ui.hint(matchMedia('(pointer: coarse)').matches ? 'Hold a side to walk, tap up top to jump' : 'Arrow keys to walk, up to jump', 5); }
   }
-  if (mode === 'to3d' && (k = Math.max(0, k - rate)) === 0) mode = '3d';
+  if (mode === 'to3d' && (k = Math.max(0, k - rate)) === 0) {
+    mode = '3d';
+    if (!taught3 && !rewind) { taught3 = true; ui.hint('Wisp rides the shadow he stands on', 5); }
+  }
 
   play(dt);
-  placeProps(T, dt);
+  moveRoom(dt);
+  placeProps(T);
   placeArrows(T, dt);
   animateWisp(T, dt);
   if (state === 'exiting' || state === 'won') wisp.mesh.position.y = body.y + 1.1 * wisp.mesh.scale.x + (1 - wisp.mesh.scale.x) * 0.6;
@@ -359,15 +398,16 @@ function step(dt, draw = true) {
   room.ambient.intensity = lerp(0.85, 1.25, set);
   beam.u.a.value = beam.du.a.value = seen; beam.u.t.value = beam.du.t.value = T;
   beam.cone.visible = beam.dust.visible = seen > 0.004;
-  door.u.t.value = T; door.u.live.value = 1 - set;
-  door.u.open.value += ((blocked ? 0 : 1) - door.u.open.value) * (1 - Math.exp(-dt * 9));
+  door.u.t.value = T; 
+  door.u.open.value += ((got === ALL && !hidden ? 1 : 0) - door.u.open.value) * (1 - Math.exp(-dt * 9));
+  keyArt.forEach(({ mesh, u }, i) => { u.t.value = T + i * 2; u.a.value += ((got & (1 << i) ? 0 : 1) - u.a.value) * (1 - Math.exp(-dt * 12)); mesh.visible = u.a.value > 0.01; });
   renderer.shadowMap.needsUpdate = k < 1;
   if (draw) composer.render(dt);
 }
-refreshShadows();
-ui.moves(0, level.budget);
+refresh();
+ui.keys(0);
 ui.hint('Drag anything red');
 resize(dprCap);
 requestAnimationFrame(frame);
 
-if (import.meta.env.DEV) window.__sw = { step, keys, pick, solo(on) { paused = on; }, get secs() { return secs; }, want, now, body, level, renderer, room, get mode() { return mode; }, get state() { return state; }, get used() { return used; }, get blocked() { return blocked; }, get dpr() { return dpr; }, toScreen, toggle, restart };
+if (import.meta.env.DEV) window.__sw = { want, body, level, renderer, step, toScreen, toggle, restart, solo(on) { paused = on; }, get now() { return now; }, get mode() { return mode; }, get state() { return state; }, get got() { return got; }, get turns() { return turns; }, get secs() { return secs; }, get grip() { return grip; }, get dpr() { return dpr; } };

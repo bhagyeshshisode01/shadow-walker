@@ -12,14 +12,13 @@ export const TUNE = {
 export const STEP = 1 / 120;
 
 export class Body {
-  constructor(polys, spawn, bounds) {
+  constructor(polys, at, bounds) {
     this.polys = polys; this.bounds = bounds;
-    this.spawn = spawn;
-    this.reset();
+    this.place(at);
   }
 
-  reset() {
-    Object.assign(this, { x: this.spawn.x, y: this.spawn.y, vx: 0, vy: 0, grounded: true, air: 0, want: 0, facing: 1, dead: false, jumped: false, landed: 0 });
+  place({ x, y }) {
+    Object.assign(this, { x, y, vx: 0, vy: 0, grounded: true, air: 0, want: 0, facing: 1, dead: false, jumped: false, landed: 0 });
   }
 
   tops(x) {
@@ -103,5 +102,3 @@ export class Body {
   }
 }
 
-/** Is Wisp standing in the open doorway? */
-export const atDoor = (b, door) => b.grounded && Math.abs(b.x - door.x) < 0.22 && Math.abs(b.y - door.y) < 0.25;

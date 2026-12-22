@@ -21,16 +21,15 @@ Level 1 fully playable, **challenging** (a real "aha", not one obvious lever) an
 - **3D mode (arrange):** drag the lamp along its rail; drag/slide marked objects; (later levels: rotate). Shadows update live.
 - **Switch:** Space on desktop, a big pill button bottom-centre on phones. ~1 s animated transition: camera swoops flat onto the wall; furniture fades out; shadows "set" into ink.
 - **2D mode (walk):** run left/right, jump. Collision shapes = shadow outlines computed analytically, not from pixels: project each object corner from the light onto the wall plane z=0 (`p = L + t·(v − L)`, `t = L.z / (L.z − v.z)`), take the 2D outline. Objects are boxes/cylinders.
-- **Light hurts Wisp:** Wisp must stay in shadow. Lit wall is passable only by a short jump (~0.4 s grace); longer exposure = Wisp dissolves and the level resets to the last 2D entry.
-- **Limited 3D moves:** each level has a move budget; star rating (1–3) from moves used and time.
-- Restart: R / restart icon.
+- **Light hurts Wisp:** Wisp must stay in shadow. Lit wall is passable only by a short jump (~0.4 s grace); longer exposure = Wisp dissolves and returns to the last 2D entry.
+- **Wisp rides shadows (added after playtest feedback that the first version was far too easy):** switching back to 3D leaves Wisp on the wall, and he is carried by the shadow he stands on. Lowering the lamp lifts shadows, near objects most. If a drag would squash him, the object refuses to move ("Wisp is in the way").
+- **Free switching instead of a move budget:** a level is a chain of arrange → walk → arrange. Stars (1–3) come from the number of rearrangements against par.
+- Dying returns Wisp to where he stood at the last switch to 2D. Restart: R / restart icon.
 
-## Level 1 — "The Book Bridge" (with a trade-off)
-- Two cabinet shadows with a gap between; the exit (glowing doorway) sits above the right cabinet.
-- A book on a stand between them casts a small shadow.
-- Moving the lamp closer widens the book's shadow into a bridge **but** also enlarges a cat ornament's shadow so it covers the exit.
-- Solution requires two adjustments: bring the lamp closer **and** slide the book (or the cat) sideways so the bridge forms without blocking the exit.
-- Move budget: 3. Three stars for solving in 2 moves.
+## Level 1 — "The Shadow Lift" (replaces "The Book Bridge")
+- Three controls, one axis each: the lamp moves up/down; the book lectern and the plant stand slide sideways. A tall clock splits the wall.
+- The door is locked: collect two keys first.
+- The layout came from an automated search. The shortest solution found takes 4 rearrangements (par), and all three controls are needed. `npm run check` guards this; run it after any change to the level or physics.
 
 ## Visual targets (the main focus)
 - Warm night attic: pale wall, deep plum shadows (#2a2238), lamp/exit glow (#f3c35c), movable objects vermilion (#e8553a) so players know what they can touch.
