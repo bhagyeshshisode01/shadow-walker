@@ -70,7 +70,7 @@ Review the rendered game in a real browser at **desktop (1280×800) and phone (3
 - The app's browser pane sometimes caps any page at about 1 frame a second (seen on Feel a Minute too). Before chasing a slowdown there, compare with another page in the same tab.
 
 ## Deploy
-- Vercel project `shadow-walker`, live at https://shadow-walker-sigma.vercel.app. (`shadow-walker.vercel.app` belongs to someone else; never point at it.) Release with `vercel deploy --prod`.
+- Vercel project `shadow-walker`, live at https://shadow-walker-sigma.vercel.app. (`shadow-walker.vercel.app` belongs to someone else; never point at it.) Release by pushing to `main` on https://github.com/bhagyeshshisode01/shadow-walker; Vercel publishes it. Never upload from the laptop with `vercel deploy`.
 - The public address is https://theoddbloop.in/shadow-walker, through rewrites in the `oddbloop` repo's `vercel.json`. On Vercel the build uses base `/shadow-walker/`, elsewhere `./`.
 - Optional later: a "tries so far" counter using the existing feel-a-minute API pattern (fixed-size storage only).
 
