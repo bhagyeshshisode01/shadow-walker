@@ -1,5 +1,3 @@
-import './style.css';
-
 const $ = (id) => document.getElementById(id);
 const hint = $('hint'), held = $('keys'), clock = $('clock'), win = $('win');
 let timer, lastClock = '';
@@ -11,6 +9,7 @@ export const ui = {
   setMode(m) { document.body.dataset.mode = m; },
   hint(text, secs = 0) {
     clearTimeout(timer);
+    if (document.body.classList.contains('guiding')) return;
     if (text) hint.textContent = text;
     hint.classList.toggle('on', !!text);
     if (text && secs) timer = setTimeout(() => hint.classList.remove('on'), secs * 1000);

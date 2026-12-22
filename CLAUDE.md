@@ -17,6 +17,11 @@ Level 1 fully playable, **challenging** (a real "aha", not one obvious lever) an
 - Vite `base: './'` so the build works when served under a sub-path.
 - Target 60 fps on a mid-range phone; keep total download small (no huge models; prefer primitives + small CC0 assets).
 
+## Player journey
+- oddbloop card → title page (`src/home.js`) → Play → three guide frames (`src/guide.js`) → Level 1.
+- Title page: a lit wall where the light follows the pointer and the title's shadow carries Wisp. Game files load behind it.
+- Guide frames are the real room held still, with labels pinned to real objects; OK, OK, Start (or Skip). A level with a new twist should get its own frame.
+
 ## Core mechanics
 - **3D mode (arrange):** drag the lamp along its rail; drag/slide marked objects; (later levels: rotate). Shadows update live.
 - **Switch:** Space on desktop, a big pill button bottom-centre on phones. ~1 s animated transition: camera swoops flat onto the wall; furniture fades out; shadows "set" into ink.

@@ -1,3 +1,5 @@
+import { played } from './home.js';
+import { guide, startGuide, pin } from './guide.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -210,6 +212,7 @@ canvas.addEventListener('pointercancel', lift);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 addEventListener('keydown', (e) => {
+  if (paused || guide.on) return;                    // the title page and guide have their own buttons
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (state === 'won') { if (e.code === 'KeyR') restart(); return; }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
@@ -364,15 +367,26 @@ function play(dt) {
   }
 }
 
+/* ---- guide: each frame is the real game, brought to the right moment and held there ---- */
+function stageGuide() {
+  const f = guide.frame;
+  if (mode !== f.mode) { if (mode === '2d' || mode === '3d') toggle(); return; }
+  if (guide.step === 2) want.ly = 3.3;               // lower the lamp, so Wisp is seen riding up
+  const at = (...p) => toScreen(p);
+  pin(guide.step === 0 ? [['Up and down', ...at(now.lx, now.ly, level.lampZ), 'left', 'hot'], ['Side to side', ...at(now.tall + 0.6, 4.3, 2.2), 'right', 'hot'], ['Its shadow', ...at(-3.5, 4.9, 0), 'up']]
+    : guide.step === 1 ? [['Wisp', ...at(body.x, body.y + 1.5, 0), 'up'], ['Shadow: safe', ...at(-6.7, 3.5, 0), 'down', 'pale'], ['Light: burns', ...at(-4.75, 5.9, 0), 'up', 'glow']]
+    : [['Rides up', ...at(body.x, body.y + 1.5, 0), 'up'], ...level.keys.map((q) => ['Key', ...at(q.x, q.y + 0.5, 0), 'up', 'glow']), ['Door', ...at(level.door.x, level.door.y, 0), 'down']]);
+}
+
 /* ---- loop ---- */
-let taught2 = false, taught3 = false, paused = false; // paused: dev tests drive step() themselves
+let taught2 = false, taught3 = false, paused = true; // paused: dev tests drive step() themselves
 let last = performance.now(), T = 0, acc = 0, dprCap = small ? 1.75 : 1.6, slow = 0, frames = 0, spent = 0;
 function frame(ms) {
   const raw = (ms - last) / 1000, dt = clamp(raw, 0, 0.05);
   last = ms;
   // Lower the resolution, a step at a time, on a device that clearly can't keep up.
   // Only while focused: browsers slow down pages nobody is looking at.
-  if (raw < 0.6 && document.hasFocus()) { frames++; spent += raw; if (raw > 0.024) slow++; }
+  if (raw < 0.6 && !paused && document.hasFocus()) { frames++; spent += raw; if (raw > 0.024) slow++; }
   if (frames >= 90 || (spent > 2 && frames >= 6)) {
     if (slow > frames * 0.6 && dprCap > 0.8) { dprCap = Math.max(0.8, Math.min(dpr, dprCap) - (spent / frames > 0.06 ? 0.6 : 0.3)); resize(dprCap); }
     frames = slow = spent = 0;
@@ -395,6 +409,7 @@ function step(dt, draw = true) {
     if (!taught3 && !rewind) { taught3 = true; ui.hint('Wisp rides the shadow he stands on', 5); }
   }
 
+  if (guide.on) stageGuide();
   play(dt);
   const was = { ...now };
   moveRoom(dt);
@@ -434,7 +449,7 @@ ui.keys(0);
 resize(dprCap);
 step(0.016); // compile everything behind the loading screen
 ui.loaded();
-ui.hint('Drag anything red');
 requestAnimationFrame(frame);
+played.then(() => { paused = false; return startGuide(); }).then(() => { taught2 = taught3 = true; restart(); });
 
 if (import.meta.env.DEV) window.__sw = { sfx, want, body, level, renderer, step, toScreen, toggle, restart, solo(on) { paused = on; }, get now() { return now; }, get mode() { return mode; }, get state() { return state; }, get got() { return got; }, get turns() { return turns; }, get secs() { return secs; }, get grip() { return grip; }, get dpr() { return dpr; }, get bolt() { return room.storm.flash.value; } };

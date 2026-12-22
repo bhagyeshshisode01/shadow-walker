@@ -13,6 +13,30 @@
   <canvas id="scene" aria-label="Attic room with a lamp, tables and old furniture casting shadows on the wall"></canvas>
   <div id="vignette"></div>
 
+  <main id="home">
+    <div class="lit" aria-hidden="true"></div>
+    <svg class="far clock" viewBox="0 0 120 420" aria-hidden="true"><path d="M8 420v-34h8V196H6v-14h8V62H4V48C12 22 36 6 60 6s48 16 56 42v14h-10v120h8v14h-10v190h8v34z"/></svg>
+    <svg class="far table" viewBox="0 0 220 300" aria-hidden="true"><path d="M0 0h220v18h-10v34h-12l16 248h-13L184 52h-46l5 248h-12l-7-248H98l-7 248H79l5-248H36L19 300H6L22 52H10V18H0z"/></svg>
+    <a class="by" href="https://theoddbloop.in/">oddbloop</a>
+    <div class="stage">
+      <div class="shade" aria-hidden="true">Sha<span class="perch">d<svg class="wisp" viewBox="0 0 80 84"><path d="M14 60C4 58 3 44 9 38c2 8 6 9 11 9L17 22 14 2l19 15h15L65 2l-1 24c5 6 7 13 6 20-2 13-10 20-19 21v15h-9V68h-8v14h-9V66c-5-1-9-3-11-6z"/><circle cx="53" cy="38" r="8.5" fill="#fff"/><circle cx="56" cy="38" r="4"/></svg></span>ow<br>Walker</div>
+      <h1>Shadow<br>Walker</h1>
+    </div>
+    <p>Move a lamp and old furniture to shape shadows on the wall. <br>Then run across them, because the light burns.</p>
+    <button id="play">Play</button>
+    <div class="floor" aria-hidden="true"></div>
+    <i class="bulb" aria-hidden="true"></i>
+  </main>
+
+  <section id="guide" role="dialog" aria-modal="true" aria-labelledby="guide-title" hidden>
+    <div class="tags" aria-hidden="true"></div>
+    <div class="card">
+      <h2 id="guide-title"></h2>
+      <p></p>
+      <div class="row"><button class="skip">Skip</button><span class="dots" role="img"><i></i><i></i><i></i></span><button class="ok">OK</button></div>
+    </div>
+  </section>
+
   <div id="loading" role="status" aria-label="Loading"><i></i></div>
 
   <header id="top">
@@ -52,6 +76,6 @@
     </div>
   </section>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="star" viewBox="0 0 24 24"><path d="M12 2.6l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17l-5.7 3.1 1.2-6.4L2.8 9.3l6.4-.8z" stroke-width="1.6" stroke-linejoin="round"/></symbol><symbol id="key" viewBox="0 0 24 24"><path d="M12 11.5v10M12 20.5h4M12 16.5h3M12 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9z"/></symbol></svg>
-  <script type="module" src="/src/main.js"></script>
+  <script type="module" src="/src/home.js"></script>
 </body>
 </html>
