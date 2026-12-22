@@ -58,9 +58,9 @@ Level 1 fully playable, **challenging** (a real "aha", not one obvious lever) an
 ## Quality bar (required before calling anything done)
 Review the rendered game in a real browser at **desktop (1280×800) and phone (375×812)** widths, in **light and dark** OS colour scheme; fix layout, alignment, colour and performance issues first. Check that it actually plays: reachable solution, no stuck states, no sideways page scroll.
 
-## Deploy (end of Session 3, not now)
-- New GitHub repo `shadow-walker`, deployed on Vercel as its own project.
-- Add to the `oddbloop` repo's `vercel.json` rewrites: `/shadow-walker` and `/shadow-walker/:path*` → the shadow-walker Vercel URL. Add a card on the oddbloop homepage with its own look.
+## Deploy
+- Vercel project `shadow-walker`, live at https://shadow-walker-sigma.vercel.app. (`shadow-walker.vercel.app` belongs to someone else; never point at it.) Release with `vercel deploy --prod`.
+- The public address is https://theoddbloop.in/shadow-walker, through rewrites in the `oddbloop` repo's `vercel.json`. On Vercel the build uses base `/shadow-walker/`, elsewhere `./`.
 - Optional later: a "tries so far" counter using the existing feel-a-minute API pattern (fixed-size storage only).
 
 ## Later sessions
