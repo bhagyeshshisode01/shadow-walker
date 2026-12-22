@@ -67,6 +67,8 @@ Level 1 fully playable, **challenging** (a real "aha", not one obvious lever) an
 ## Quality bar (required before calling anything done)
 Review the rendered game in a real browser at **desktop (1280×800) and phone (375×812)** widths, in **light and dark** OS colour scheme; fix layout, alignment, colour and performance issues first. Check that it actually plays: reachable solution, no stuck states, no sideways page scroll.
 
+- The app's browser pane sometimes caps any page at about 1 frame a second (seen on Feel a Minute too). Before chasing a slowdown there, compare with another page in the same tab.
+
 ## Deploy
 - Vercel project `shadow-walker`, live at https://shadow-walker-sigma.vercel.app. (`shadow-walker.vercel.app` belongs to someone else; never point at it.) Release with `vercel deploy --prod`.
 - The public address is https://theoddbloop.in/shadow-walker, through rewrites in the `oddbloop` repo's `vercel.json`. On Vercel the build uses base `/shadow-walker/`, elsewhere `./`.
