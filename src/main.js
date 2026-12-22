@@ -10,7 +10,7 @@ import { buildRoom } from './view/room.js';
 import { loadAssets } from './view/assets.js';
 import { makeInk, makeDoor, makeKey, makeWisp, makeParticles, makeBeam } from './view/wallart.js';
 import { ui } from './ui.js';
-import { sfx, setWall, setKeys, setLamp, toggleMute } from './audio/index.js';
+import { sfx, setWall, setKeys, setLamp, toggleMute, lightning } from './audio/index.js';
 
 const canvas = document.getElementById('scene');
 const small = matchMedia('(pointer: coarse)').matches || innerWidth < 700;
@@ -366,13 +366,17 @@ function play(dt) {
 
 /* ---- loop ---- */
 let taught2 = false, taught3 = false, paused = false; // paused: dev tests drive step() themselves
-let last = performance.now(), T = 0, acc = 0, dprCap = small ? 1.75 : 1.6, slow = 0, frames = 0;
+let last = performance.now(), T = 0, acc = 0, dprCap = small ? 1.75 : 1.6, slow = 0, frames = 0, spent = 0;
 function frame(ms) {
   const raw = (ms - last) / 1000, dt = clamp(raw, 0, 0.05);
   last = ms;
-  // Drop resolution once if the device clearly can't keep up
-  if (raw < 0.2 && document.visibilityState === 'visible') { frames++; if (raw > 0.024) slow++; }
-  if (frames >= 90) { if (slow > 55 && dprCap > 1) { dprCap = Math.max(1, dprCap - 0.35); resize(dprCap); } frames = slow = 0; }
+  // Lower the resolution, a step at a time, on a device that clearly can't keep up.
+  // Only while focused: browsers slow down pages nobody is looking at.
+  if (raw < 0.6 && document.hasFocus()) { frames++; spent += raw; if (raw > 0.024) slow++; }
+  if (frames >= 90 || (spent > 2 && frames >= 6)) {
+    if (slow > frames * 0.6 && dprCap > 0.8) { dprCap = Math.max(0.8, Math.min(dpr, dprCap) - (spent / frames > 0.06 ? 0.6 : 0.3)); resize(dprCap); }
+    frames = slow = spent = 0;
+  }
   if (!paused) step(dt);
   requestAnimationFrame(frame);
 }
@@ -408,13 +412,15 @@ function step(dt, draw = true) {
   // Furniture dissolves first, then the shadows set into ink
   const seen = 1 - smoothstep(k, 0.08, 0.62), set = smoothstep(k, 0.4, 1);
   for (const m of room.faders) m.opacity = seen * (m.userData.base ?? 1);
-  room.glow.a.value = seen; room.moonbeam.visible = seen > 0.004;
+  const bolt = calm ? 0 : lightning();
+  room.storm.t.value = calm ? 0 : T; room.storm.flash.value = bolt;
+  room.glow.a.value = seen * (1 + bolt * 3); room.moonbeam.visible = seen > 0.004;
   room.props.visible = seen > 0.004 || k < 1; room.side.visible = seen > 0.004;
   room.floor.material.opacity = 1 - smoothstep(k, 0.55, 0.98);
   ink.mesh.visible = k > 0.3; ink.u.set.value = set; ink.u.t.value = calm ? 0 : T;
   room.spot.shadow.intensity = 1 - smoothstep(k, 0.86, 1);
   room.wall.material.emissiveIntensity = set * 0.2;
-  room.ambient.intensity = lerp(1.1, 1.25, set);
+  room.ambient.intensity = lerp(1.1, 1.25, set) + bolt * 0.45;
   beam.u.a.value = beam.du.a.value = seen; beam.u.t.value = beam.du.t.value = T;
   beam.cone.visible = beam.dust.visible = seen > 0.004;
   door.u.t.value = T; 
@@ -431,4 +437,4 @@ ui.loaded();
 ui.hint('Drag anything red');
 requestAnimationFrame(frame);
 
-if (import.meta.env.DEV) window.__sw = { sfx, want, body, level, renderer, step, toScreen, toggle, restart, solo(on) { paused = on; }, get now() { return now; }, get mode() { return mode; }, get state() { return state; }, get got() { return got; }, get turns() { return turns; }, get secs() { return secs; }, get grip() { return grip; }, get dpr() { return dpr; } };
+if (import.meta.env.DEV) window.__sw = { sfx, want, body, level, renderer, step, toScreen, toggle, restart, solo(on) { paused = on; }, get now() { return now; }, get mode() { return mode; }, get state() { return state; }, get got() { return got; }, get turns() { return turns; }, get secs() { return secs; }, get grip() { return grip; }, get dpr() { return dpr; }, get bolt() { return room.storm.flash.value; } };

@@ -3,7 +3,7 @@ import { createEngine } from './engine.js';
 
 let ctx = null, engine = null, muted = false;
 const state = { wall: false, keys: 0, lamp: 0.9 };
-const last = {};
+const last = {}, flashes = [];
 
 function start() {
   if (muted) return;
@@ -11,7 +11,7 @@ function start() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     ctx = new AC();
-    engine = createEngine(ctx);
+    engine = createEngine(ctx, { onLightning: (at, near) => flashes.push({ at, near }) });
     engine.lamp(state.lamp); engine.keys(state.keys); if (state.wall) engine.mode(true);
     setInterval(() => { if (ctx.state === 'running') engine.schedule(ctx.currentTime + 0.35); }, 80);
   }
@@ -35,3 +35,10 @@ export function toggleMute() {
   return muted;
 }
 if (import.meta.env.DEV) window.__audio = { get ctx() { return ctx; }, get muted() { return muted; }, last, state };
+/** Brightness of the lightning right now, 0 to 1; it comes a moment before its thunder. */
+export function lightning() {
+  if (!live() || !flashes.length) return 0;
+  const { at, near } = flashes[0], q = ctx.currentTime - at;
+  if (q > 0.9) flashes.shift();
+  return q < 0 || q > 0.9 ? 0 : (Math.exp(-q * 9) + (q > 0.16 ? 0.7 * Math.exp(-(q - 0.16) * 7) : 0)) * (0.45 + near * 0.55);
+}

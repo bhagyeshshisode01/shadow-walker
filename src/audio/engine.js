@@ -1,162 +1,191 @@
-// Everything heard in the game is synthesised here. One tune plays in two voices at once:
-// a music box for the room (3D) and plucked strings for the wall (2D); switching crossfades them.
+// Everything heard in the game is synthesised here, on two clearly separate sides:
+//   music + weather: warm, dark, wobbly, a little far away (like a tape in the next room)
+//   actions:         dry, close, brighter, and never made of notes (paper, wood, metal, a small voice)
 // Every method takes a time, so the same code also renders offline for measuring.
-import { BARS, BAR, BEAT } from './tune.js';
+import { SONG, PERIOD, BAR, BEAT, SWING } from './tune.js';
 
-const hz = (m) => 440 * 2 ** ((m - 69) / 12);
+const hz = (m) => 440 * 2 ** ((m - 69) / 12), rnd = (a, b) => a + Math.random() * (b - a);
 
-export function createEngine(ctx) {
-  const now = () => ctx.currentTime;
-  const node = (gain, to) => { const g = ctx.createGain(); g.gain.value = gain; g.connect(to); return g; };
+export function createEngine(ctx, { onLightning = () => {} } = {}) {
+  const now = () => ctx.currentTime, sr = ctx.sampleRate;
+  const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
   const filter = (type, f, q, to) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.connect(to); return b; };
-  const glide = (param, v, t, s = 0.12) => param.setTargetAtTime(v, t, s);
+  const glide = (p, v, t, s = 0.12) => p.setTargetAtTime(v, t, s);
+  const buffer = (secs, fill, ch = 1) => { const b = ctx.createBuffer(ch, sr * secs, sr); for (let c = 0; c < ch; c++) fill(b.getChannelData(c)); return b; };
+  const loop = (buf, to, t = 0) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.connect(to); s.start(t); return s; };
 
   const limiter = ctx.createDynamicsCompressor();
-  limiter.threshold.value = -10; limiter.ratio.value = 8; limiter.attack.value = 0.004; limiter.release.value = 0.2;
+  limiter.threshold.value = -9; limiter.ratio.value = 10; limiter.attack.value = 0.003; limiter.release.value = 0.16;
   limiter.connect(ctx.destination);
-  const master = node(1.4, limiter);
 
-  // A small wooden attic: a noisy, quickly darkening tail
-  const tail = ctx.createBuffer(2, ctx.sampleRate * 2, ctx.sampleRate);
-  for (let c = 0; c < 2; c++) {
-    const d = tail.getChannelData(c); let low = 0;
-    for (let i = 0; i < d.length; i++) { const q = i / d.length; low += (Math.random() * 2 - 1 - low) * (0.6 - 0.5 * q); d[i] = low * (1 - q) ** 3.2; }
+  /* ---- the tape side ---- */
+  const LEVEL = 0.36, music = gain(LEVEL, limiter), duck = gain(1, music);          // `duck` steps back when Wisp does something
+  const tape = filter('lowpass', 6500, 0.4, duck);
+  const crush = ctx.createWaveShaper(); crush.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 1.7) / 0.93); crush.connect(tape);
+  const room = ctx.createConvolver();
+  room.buffer = buffer(1.6, (d) => { let l = 0; for (let i = 0; i < d.length; i++) { const q = i / d.length; l += (Math.random() * 2 - 1 - l) * (0.5 - 0.4 * q); d[i] = l * (1 - q) ** 3; } }, 2);
+  room.connect(gain(0.5, tape));
+  const drums = gain(0.9, crush), bass = gain(1, crush), pump = gain(1, crush);                 // `pump`: chords dip under each kick
+  const epTone = filter('lowpass', 2600, 0.5, pump), ep = gain(1, epTone); epTone.connect(gain(0.35, room));
+  const whistle = gain(0, crush); whistle.connect(gain(0.7, room));                             // the ghost sings while Wisp walks
+  const lead = gain(1, pump); lead.connect(gain(0.4, room));                                    // dusty piano takes the hook while arranging
+  const drive = gain(0, crush), shaker = gain(0, crush), vibes = gain(0, crush); vibes.connect(gain(0.7, room)); // extra layers
+  // Pitch shared by every instrument: slow tape wobble, plus `stop` for running down
+  const wobble = gain(1, ctx.createGain()), stop = ctx.createConstantSource(); stop.offset.value = 0; stop.connect(wobble); stop.start();
+  for (const [f, c] of [[0.43, 9], [5.7, 2.2]]) { const o = ctx.createOscillator(); o.frequency.value = f; o.connect(gain(c, wobble)); o.start(); }
+
+  const hiss = buffer(2, (d) => { for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; });
+  loop(buffer(5, (d) => { // vinyl: dust, ticks and a faint rumble
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 0.012;
+    for (let n = 0; n < 75; n++) { const at = Math.floor(Math.random() * (d.length - 60)), a = rnd(0.05, 0.3) ** 1.3; for (let i = 0; i < 40; i++) d[at + i] += (Math.random() * 2 - 1) * a * Math.exp(-i / 7); }
+  }), gain(0.4, tape));
+
+  /* ---- weather ---- */
+  const sky = gain(0.8, limiter), roof = filter('lowpass', 7500, 0.3, sky);
+  loop(buffer(6, (d) => { // rain: a steady wash plus hundreds of separate drops
+    let p = 0; for (let i = 0; i < d.length; i++) { p += (Math.random() * 2 - 1 - p) * 0.35; d[i] = p * 0.16; }
+    for (let n = 0; n < 900; n++) { const at = Math.floor(Math.random() * (d.length - 400)), a = rnd(0.02, 0.22) ** 1.2, f = rnd(0.12, 0.4); for (let i = 0; i < 260; i++) d[at + i] += Math.sin(i * f * (1 - i / 900)) * a * Math.exp(-i / 45); }
+  }, 2), filter('highpass', 420, 0.3, gain(0.95, roof)));
+  const windGain = gain(0.13, sky), wind = filter('bandpass', 380, 3.5, windGain); loop(hiss, wind);
+  const gust = ctx.createOscillator(); gust.frequency.value = 0.07; gust.connect(gain(170, wind.frequency)); gust.connect(gain(0.08, windGain.gain)); gust.start();
+  function thunder(t, near) {
+    onLightning(t - rnd(0.5, 1.1), near);
+    const lp = filter('lowpass', 150 + near * 260, 0.4, sky), g = gain(0, lp), s = loop(hiss, g, t), len = 4.5;
+    g.gain.setValueAtTime(0, t); let u = t, a = 1.6 + near * 1.6;
+    while (u < t + len) { const q = 1 - (u - t) / len; g.gain.linearRampToValueAtTime(a * rnd(0.35, 1) * q * q, u += rnd(0.08, 0.4)); }
+    g.gain.linearRampToValueAtTime(0, u + 0.4); s.stop(u + 0.5); s.onended = () => lp.disconnect();
   }
-  const verb = ctx.createConvolver(); verb.buffer = tail; verb.connect(node(0.55, master));
-
-  const music = node(0.5, master), sfx = node(0.8, master);
-  const roomTone = filter('lowpass', 5200, 0.3, music), roomBus = node(1, roomTone), wallBus = node(0, music), clockBus = node(1, music);
-  const send = (bus, g) => bus.connect(node(g, verb));
-  send(roomTone, 0.5); send(wallBus, 0.28); send(clockBus, 0.2); send(sfx, 0.22);
-  const extra = [node(0, music), node(0, music)]; extra.forEach((b) => send(b, 0.6)); // one new voice per key
-
-  // Bends the pitch of the whole tune, like a music box running down
-  const bend = ctx.createConstantSource(); bend.offset.value = 0; bend.start();
-
-  const hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-  { const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
 
   /* ---- instruments ---- */
-  function tone(out, t, f, gain, decay, { type = 'sine', attack = 0.003, to = f, tuned = true } = {}) {
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    o.type = type; o.frequency.setValueAtTime(f, t); if (to !== f) o.frequency.exponentialRampToValueAtTime(to, t + decay * 0.6);
-    if (tuned) bend.connect(o.detune);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.setTargetAtTime(0, t + attack, decay / 4);
-    o.connect(g).connect(out); o.start(t); o.stop(t + attack + decay * 1.4);
-    o.onended = () => { if (tuned) bend.disconnect(o.detune); g.disconnect(); };
+  function osc(out, t, f, g, decay, { type = 'sine', attack = 0.003, to = f, slide = decay * 0.5, tuned = true } = {}) {
+    const o = ctx.createOscillator(), e = ctx.createGain(); o.type = type;
+    o.frequency.setValueAtTime(f, t); if (to !== f) o.frequency.exponentialRampToValueAtTime(to, t + slide);
+    if (tuned) wobble.connect(o.detune);
+    e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(g, t + attack); e.gain.setTargetAtTime(0, t + attack, decay / 4);
+    o.connect(e).connect(out); o.start(t); o.stop(t + attack + decay * 1.4);
+    o.onended = () => { if (tuned) wobble.disconnect(o.detune); e.disconnect(); };
+    return o;
   }
-  function puff(out, t, gain, decay, type, f, q = 1, to = f, attack = 0.002) {
-    const s = ctx.createBufferSource(), g = ctx.createGain(), b = filter(type, f, q, g);
-    s.buffer = hiss; s.loop = true;
-    if (to !== f) { b.frequency.setValueAtTime(f, t); b.frequency.exponentialRampToValueAtTime(to, t + decay); }
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.setTargetAtTime(0, t + attack, decay / 4);
-    g.connect(out); s.connect(b); s.start(t, Math.random() * 0.9); s.stop(t + attack + decay * 1.4);
-    s.onended = () => g.disconnect();
+  function noise(out, t, g, decay, type, f, q = 1, to = f, attack = 0.002) {
+    const s = ctx.createBufferSource(), e = ctx.createGain(), b = filter(type, f, q, e); s.buffer = hiss; s.loop = true;
+    if (to !== f) { b.frequency.setValueAtTime(f, t); b.frequency.exponentialRampToValueAtTime(to, t + attack + decay * 0.8); }
+    e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(g, t + attack); e.gain.setTargetAtTime(0, t + attack, decay / 4);
+    e.connect(out); s.connect(b); s.start(t, Math.random() * 1.9); s.stop(t + attack + decay * 1.4); s.onended = () => e.disconnect();
   }
-  const box = (out, t, m, g, tuned = true) => { // a steel comb tooth: clear, with a short bright ping
-    const f = hz(m); tone(out, t, f, g, 1.9, { tuned }); tone(out, t, f * 2.003, g * 0.28, 0.9, { tuned }); tone(out, t, f * 5.42, g * 0.14, 0.12, { tuned });
-  };
-  const pluck = (out, t, m, g, decay = 0.55, tuned = true) => { // a finger on a string
-    const lp = filter('lowpass', 2600, 0.8, out), f = hz(m);
-    lp.frequency.setValueAtTime(Math.min(4200, f * 9), t); lp.frequency.exponentialRampToValueAtTime(f * 1.6, t + decay * 0.5);
-    tone(lp, t, f, g, decay, { type: 'sawtooth', tuned }); tone(lp, t, f, g * 0.9, decay * 1.3, { type: 'triangle', tuned });
-    puff(out, t, g * 0.35, 0.03, 'bandpass', 1500, 1);
-  };
-  const hum = (out, t, m, g, len) => { // low breath behind the wall
-    const lp = filter('lowpass', 420, 0.5, out);
-    for (const d of [-4, 5]) {
-      const o = ctx.createOscillator(), e = ctx.createGain(); o.type = 'sawtooth'; o.frequency.value = hz(m); o.detune.value = d; bend.connect(o.detune);
-      e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(g, t + len * 0.35); e.gain.setValueAtTime(g, t + len * 0.7); e.gain.linearRampToValueAtTime(0, t + len * 1.15);
-      o.connect(e).connect(lp); o.start(t); o.stop(t + len * 1.2); o.onended = () => { bend.disconnect(o.detune); lp.disconnect(); };
-    }
-  };
-  const tick = (out, t, g, tock) => { puff(out, t, g, 0.035, 'bandpass', tock ? 1900 : 2700, 6); tone(out, t, tock ? 620 : 840, g * 0.22, 0.05, { tuned: false }); };
-  const wood = (t, g, f) => { tone(sfx, t, f * 1.6, g, 0.16, { to: f, tuned: false }); puff(sfx, t, g * 0.5, 0.05, 'lowpass', f * 6); };
+  function rhodes(out, t, m, g, decay) { // electric piano: a sine bent by another sine, brighter when struck
+    const f = hz(m), c = osc(out, t, f, g, decay, { attack: 0.006 }), i = ctx.createGain(), o = ctx.createOscillator();
+    o.frequency.value = f; i.gain.setValueAtTime(f * 1.5, t); i.gain.setTargetAtTime(f * 0.25, t, 0.18); o.connect(i).connect(c.frequency); o.start(t); o.stop(t + decay * 1.4 + 0.01);
+    osc(out, t, f * 7, g * 0.05, 0.12);
+  }
+  function piano(out, t, m, g) { const f = hz(m); osc(out, t, f, g, 0.8, { type: 'triangle' }); osc(out, t, f * 1.006, g * 0.6, 0.7, { type: 'triangle' }); osc(out, t, f * 2, g * 0.25, 0.3); noise(out, t, g * 0.25, 0.02, 'bandpass', 1300); }
+  const kick = (t, g) => { osc(drums, t, 135, g, 0.24, { to: 47, slide: 0.07, tuned: false }); noise(drums, t, g * 0.16, 0.015, 'lowpass', 1500); pump.gain.setTargetAtTime(0.5, t, 0.012); pump.gain.setTargetAtTime(1, t + 0.07, 0.09); };
+  const snare = (out, t, g) => { noise(out, t, g, 0.17, 'bandpass', 1700, 0.6); osc(out, t, 215, g * 0.5, 0.1, { to: 165, tuned: false }); };
+  const rim = (t, g) => { noise(drums, t, g, 0.03, 'bandpass', 1500, 5); osc(drums, t, 430, g * 0.3, 0.035, { tuned: false }); };
+  const hat = (out, t, g, open) => noise(out, t, g, open ? 0.2 : 0.045, 'highpass', 6200, 0.7);
 
-  /* ---- the tune ---- */
-  let at = null, bar = 0; // when the next bar starts, and which it is
-  const laid = [];
+  // The whistling ghost: one voice that slides from note to note
+  const ghost = ctx.createOscillator(), breath = gain(0, whistle), vib = ctx.createOscillator(), depth = gain(0, ghost.detune);
+  ghost.type = 'triangle'; ghost.frequency.value = 520; wobble.connect(ghost.detune); ghost.connect(filter('lowpass', 1700, 0.6, breath)); ghost.start();
+  vib.frequency.value = 5.3; vib.connect(depth); vib.start();
+  const sing = (t, m, len) => {
+    glide(ghost.frequency, hz(m), t, 0.028); glide(breath.gain, 0.17, t, 0.025); glide(breath.gain, 0, t + len * 0.86, 0.05);
+    depth.gain.setTargetAtTime(6, t, 0.02); depth.gain.setTargetAtTime(34, t + 0.16, 0.12);
+  };
+
+  /* ---- the band ---- */
+  let at = null, bar = 0, storm = 5;
+  const HATS = [0.7, 0, 0.45, 0.2, 0.8, 0, 0.5, 0, 0.7, 0.15, 0.45, 0, 0.85, 0, 0.5, 0.35];
   function playBar(t, n) {
-    const { bass, chord, melody } = BARS[n % BARS.length], round = Math.floor(n / BARS.length), rest = round % 3 === 2 && n % 16 < 8;
-    laid.push({ t, chord }); if (laid.length > 6) laid.shift();
-    const human = () => Math.random() * 0.012;
-    // The room: music box over a soft low note. Every third time round, half the melody rests.
-    if (!rest) for (const [b, m] of melody) box(roomBus, t + b * BEAT + human(), m + 12, 0.17);
-    tone(roomBus, t, hz(bass + 12), 0.17, 1.7, { type: 'triangle', attack: 0.02 });
-    [1, 2].forEach((b, i) => { box(roomBus, t + b * BEAT + human(), chord[i], 0.055); box(roomBus, t + b * BEAT + human(), chord[2], 0.055); });
-    // The wall: the same tune plucked low, with a skipping bass
-    for (const [b, m] of melody) pluck(wallBus, t + b * BEAT + human(), m, 0.12);
-    pluck(wallBus, t, bass + 12, 0.24, 0.7); pluck(wallBus, t + 1.5 * BEAT, chord[0] - 12, 0.1, 0.35); pluck(wallBus, t + 2.5 * BEAT, chord[1] - 12, 0.12, 0.35);
-    hum(wallBus, t, chord[0] - 12, 0.045, BAR); hum(wallBus, t, chord[1] - 12, 0.03, BAR);
-    // The grandfather clock keeps time in both
-    for (let b = 0; b < 3; b++) tick(clockBus, t + b * BEAT, b ? 0.05 : 0.085, (n * 3 + b) % 2);
-    // Voices the keys unlock: falling glass, then a slow singing line
-    [2, 1, 0].forEach((c, i) => tone(extra[0], t + (i + 0.5) * BEAT, hz(chord[c] + 24), 0.1, 0.8));
-    tone(extra[1], t, hz(chord[n % 3]), 0.12, BAR * 1.5, { attack: 0.35, type: 'triangle' });
+    const { root, chord, hook, keys } = SONG[n % SONG.length], four = n % 4, last = n % PERIOD === PERIOD - 1, s16 = BEAT / 4;
+    const on = (s) => t + Math.floor(s / 2) * 2 * s16 + (s % 2 ? 2 * s16 * SWING : 0), loose = () => rnd(0, 0.012);
+    const intro = n < 2;
+    // Drums: lazy snare, kicks that never land quite the same way, a hole or a fill every eighth bar
+    const kicks = [[0, 7, 10], [0, 3, 10], [0, 7, 10, 13], [0, 6, 9]][four];
+    if (!intro) {
+      for (const s of kicks) if (!(last && s > 8)) kick(on(s) + loose() * 0.5, s ? 0.5 : 0.62);
+      snare(drums, on(4) + 0.016, 0.3); snare(drums, on(12) + 0.02, 0.33);
+      if (last) [13, 14, 15].forEach((s, i) => snare(drums, on(s), 0.1 + i * 0.07)); else if (Math.random() < 0.5) snare(drums, on(9), 0.05);
+      if (four === 3) rim(on(10), 0.2);
+    }
+    HATS.forEach((v, s) => { if (v && !(last && s > 11)) hat(drums, on(s) + loose() * 0.5, v * rnd(0.22, 0.3), s === 14 && four === 1); });
+    // Bass: root, a push, and a walk into the next bar
+    const next = SONG[(n + 1) % SONG.length].root;
+    const low = (s, m, g, len) => { osc(bass, on(s), hz(m), g, len, { attack: 0.01 }); osc(bass, on(s), hz(m), g * 0.35, len * 0.7, { type: 'triangle', attack: 0.008 }); };
+    low(0, root, 0.42, 0.75); low(7, root, 0.3, 0.3); low(10, root + 7, 0.32, 0.4); low(14, next + (next > root ? -1 : 1), 0.28, 0.25);
+    // Chords: strummed, off the beat the second time
+    chord.forEach((m, i) => { rhodes(ep, on(0) + 0.01 + i * 0.013, m, 0.085, 1.7); if (four % 2) rhodes(ep, on(7) + i * 0.008, m, 0.06, 0.7); else rhodes(ep, on(10) + i * 0.008, m, 0.055, 0.9); });
+    if (hook) for (const [s, m, len] of hook) { piano(lead, on(s) + loose(), m, 0.1); sing(on(s), m, len * s16); }
+    if (keys) for (const [s, m] of keys) piano(lead, on(s) + loose(), m, 0.09);
+    // While walking: tighter, busier drums. Each key adds a layer: shaker, then vibraphone
+    for (let s = 0; s < 16; s++) { if (s % 2) hat(drive, on(s), 0.16); noise(shaker, on(s), s % 4 === 2 ? 0.13 : 0.06, 0.05, 'bandpass', 5200, 1.5, 5200, 0.012); }
+    if (!intro) { snare(drive, on(4) + 0.016, 0.12); snare(drive, on(12) + 0.02, 0.12); noise(drive, on(6), 0.1, 0.03, 'bandpass', 900, 5); noise(drive, on(11), 0.08, 0.03, 'bandpass', 1200, 5); }
+    [3, 6, 11].forEach((s, i) => osc(vibes, on(s), hz(chord[(i + n) % 4] + 12), 0.075, 1.1));
+    if (n >= storm) { thunder(t + rnd(0.9, 2.4), Math.random()); storm = n + 9 + Math.floor(Math.random() * 9); }
   }
   /** Lay down every bar that starts before `until`. */
   function schedule(until) {
-    if (at === null || at < now() - BAR) at = now() + 0.08;
+    if (at === null || at < now() - 0.2) at = now() + 0.08;
     while (at < until) { playBar(at, bar++); at += BAR; }
   }
-  const chordAt = (t) => { let c = BARS[0].chord; for (const l of laid) if (l.t <= t + 0.03) c = l.chord; return c; };
 
-  /* ---- actions, always in tune with the chord playing ---- */
-  let rung = 0, lastJump = -9, foot = 0, travelled = 0;
-  const rub = ctx.createBufferSource(), rubGain = node(0, sfx), rubTone = filter('bandpass', 320, 1.4, rubGain);
-  rub.buffer = hiss; rub.loop = true; rub.connect(rubTone); rub.start();
+  /* ---- actions: paper, wood, metal and a small voice ---- */
+  const near = gain(1, limiter), sfx = filter('highshelf', 3000, 0.7, near); sfx.gain.value = 3;
+  const step = { foot: 0, gone: 0 };
+  const dip = (t, to = 0.62, hold = 0.12) => { duck.gain.cancelScheduledValues(t); glide(duck.gain, to, t, 0.012); glide(duck.gain, 1, t + hold, 0.16); };
+  const flick = (t, g, a, b, len) => { noise(sfx, t, g, len, 'bandpass', a, 1.1, b, len * 0.3); noise(sfx, t, g * 0.8, 0.012, 'highpass', 3500); };
+  const thud = (t, g, f) => { osc(near, t, f * 1.7, g, 0.12, { to: f, slide: 0.04, tuned: false }); noise(near, t, g * 0.9, 0.03, 'lowpass', 900); };
+  function chirp(t, g, path, len) { // Wisp's voice: a buzz pushed through two mouth shapes
+    const o = ctx.createOscillator(), e = gain(0, sfx), k = rnd(0.92, 1.1); o.type = 'sawtooth';
+    path.forEach((f, i) => { const u = t + (len * i) / (path.length - 1); if (i) o.frequency.exponentialRampToValueAtTime(f * k, u); else o.frequency.setValueAtTime(f * k, u); });
+    for (const [f, q, a] of [[1050, 5, 1], [2700, 7, 0.7]]) o.connect(filter('bandpass', f, q, gain(a, e)));
+    e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(g, t + 0.012); e.gain.setValueAtTime(g, t + len * 0.6); e.gain.linearRampToValueAtTime(0, t + len);
+    o.start(t); o.stop(t + len + 0.01); o.onended = () => e.disconnect();
+  }
+  const metal = (t, g, base, len) => [1, 1.47, 2.09, 2.76].forEach((r, i) => osc(sfx, t, base * r * rnd(0.98, 1.02), g / (1 + i * 0.5), len, { attack: 0.001, tuned: false }));
+  const click = (t, g, f) => { noise(sfx, t, g, 0.02, 'bandpass', f, 3); noise(near, t + 0.004, g * 0.5, 0.03, 'lowpass', 500); };
+
+  const rubGain = gain(0, near), rub = filter('bandpass', 500, 1.1, rubGain); loop(hiss, rub);
+  const run = (t, points) => { const p = stop.offset; p.cancelScheduledValues(t); p.setValueAtTime(0, t); let u = t; for (const [v, s] of points) p.linearRampToValueAtTime(v, u += s); };
 
   return {
-    schedule,
+    schedule, thunder,
+    /** Room: open, rain on the roof. Wall: the ghost whistles, drums push, rain goes dull. */
     mode(wall, t = now()) {
-      glide(roomBus.gain, wall ? 0 : 1, t, 0.28); glide(wallBus.gain, wall ? 1 : 0, t, 0.28);
-      puff(sfx, t, 0.4, 0.95, 'bandpass', wall ? 1800 : 260, 0.9, wall ? 220 : 1900, 0.3);
-      const c = chordAt(t);
-      if (wall) tone(sfx, t + 0.55, hz(c[0] - 24), 0.3, 1.1, { type: 'triangle', attack: 0.05 });
-      else box(sfx, t + 0.5, c[2] + 12, 0.1);
+      for (const [g, v] of [[lead, wall ? 0 : 1], [whistle, wall ? 1 : 0], [drive, wall ? 1 : 0]]) glide(g.gain, v, t, 0.22);
+      glide(roof.frequency, wall ? 700 : 7500, t, 0.3); glide(sky.gain, wall ? 0.95 : 0.8, t, 0.3);
+      click(t, 0.5, wall ? 1500 : 2200); click(t + 0.07, 0.35, wall ? 1100 : 1700);
+      noise(sfx, t + 0.08, 0.3, 0.7, 'bandpass', wall ? 3200 : 700, 0.8, wall ? 600 : 3400, 0.22); dip(t, 0.6, 0.35);
     },
-    keys(n, t = now()) { extra.forEach((b, i) => glide(b.gain, n > i ? 1 : 0, t, 0.5)); },
-    /** The lamp's height (0 low, 1 high) brightens the room's voice. */
-    lamp(h, t = now()) { glide(roomTone.frequency, 1500 * 5 ** h, t); },
-    jump(t = now()) {
-      rung = t - lastJump < 1.8 ? (rung + 1) % 6 : 0; lastJump = t;
-      const c = chordAt(t); pluck(sfx, t, c[rung % 3] + 12 * (1 + Math.floor(rung / 3)), 0.2, 0.5, false);
-      puff(sfx, t, 0.07, 0.14, 'bandpass', 500, 1, 1500);
-    },
-    land(hard, t = now()) { wood(t, 0.1 + 0.2 * Math.min(1, hard / 12), 95); },
-    step(t = now()) { foot ^= 1; puff(sfx, t, 0.3, 0.05, 'bandpass', foot ? 700 : 900, 1.2); },
-    /** Called each frame while an object moves; `speed` in units per second. */
+    keys(n, t = now()) { glide(shaker.gain, n > 0 ? 1 : 0, t, 0.3); glide(vibes.gain, n > 1 ? 1 : 0, t, 0.3); },
+    /** Raising the lamp opens up the electric piano. */
+    lamp(h, t = now()) { glide(epTone.frequency, 650 * 5.5 ** h, t); },
+    jump(t = now()) { flick(t, 0.5, 900, 3800, 0.13); chirp(t + 0.01, 0.34, [430, 760, 690], 0.12); dip(t); },
+    land(hard, t = now()) { const h = Math.min(1, hard / 12); thud(t, 0.2 + 0.3 * h, 105); noise(sfx, t, 0.16 + 0.2 * h, 0.07, 'bandpass', 1700, 0.8, 800); },
+    step(t = now()) { step.foot ^= 1; noise(sfx, t, 0.36, 0.03, 'bandpass', (step.foot ? 2300 : 2900) * rnd(0.92, 1.08), 1.6); },
     slide(id, speed, dt, t = now()) {
-      const s = Math.min(1, Math.abs(speed) / 5);
-      glide(rubGain.gain, id === 'ly' ? 0 : s * 0.75, t, 0.04); glide(rubTone.frequency, 240 + 260 * s, t, 0.05);
-      travelled += Math.abs(speed) * dt;
-      if (travelled > (id === 'ly' ? 0.16 : 0.55)) { travelled = 0; if (id === 'ly') tick(sfx, t, 0.5, foot ^= 1); else tone(sfx, t, 150 + Math.random() * 60, 0.07, 0.09, { type: 'sawtooth', to: 120, tuned: false }); }
+      const s = Math.min(1, Math.abs(speed) / 5), lamp = id === 'ly';
+      glide(rubGain.gain, lamp ? 0 : 0.1 + s * 0.4, t, 0.03); glide(rub.frequency, 380 + 700 * s, t, 0.05);
+      step.gone += Math.abs(speed) * dt;
+      if (step.gone > (lamp ? 0.17 : 0.4)) { step.gone = 0; if (lamp) click(t, 0.8, (step.foot ^= 1) ? 2600 : 3100); else osc(sfx, t, rnd(240, 330), 0.07, 0.1, { type: 'sawtooth', to: rnd(170, 220), tuned: false }); }
     },
-    still(t = now()) { glide(rubGain.gain, 0, t, 0.05); },
-    grab(t = now()) { wood(t, 0.12, 210); },
-    blocked(t = now()) { wood(t, 0.3, 120); wood(t + 0.11, 0.2, 105); },
+    still(t = now()) { glide(rubGain.gain, 0, t, 0.04); },
+    grab(t = now()) { click(t, 0.3, 1800); thud(t, 0.16, 190); },
+    blocked(t = now()) { thud(t, 0.4, 130); chirp(t + 0.03, 0.4, [420, 330], 0.1); chirp(t + 0.17, 0.4, [390, 270], 0.16); dip(t, 0.6, 0.3); },
     key(last, t = now()) {
-      const c = chordAt(t); [0, 1, 2, 3, 4].forEach((i) => box(sfx, t + i * 0.07, c[i % 3] + 12 * (1 + Math.floor(i / 3)), 0.15, false));
-      if (last) { wood(t + 0.5, 0.35, 140); puff(sfx, t + 0.5, 0.2, 0.05, 'highpass', 2500); box(sfx, t + 0.62, c[0] + 24, 0.14, false); }
+      [0, 0.055, 0.12, 0.2].forEach((d, i) => metal(t + d, 0.13 - i * 0.018, rnd(2300, 3300), 0.16)); chirp(t + 0.16, 0.3, [560, 900, 1050], 0.15); dip(t, 0.5, 0.45);
+      if (last) { click(t + 0.55, 0.7, 1300); thud(t + 0.56, 0.5, 120); click(t + 0.68, 0.55, 1000); }
     },
-    locked(t = now()) { for (let i = 0; i < 3; i++) { puff(sfx, t + i * 0.075, 0.35, 0.04, 'bandpass', 2100 + i * 180, 5); wood(t + i * 0.075, 0.1, 180); } },
-    /** Light touches Wisp: the music box runs down, then is wound back up. */
+    locked(t = now()) { for (let i = 0; i < 4; i++) { metal(t + i * 0.07, 0.11, 1500 + i * 90, 0.04); click(t + i * 0.07, 0.6, 1500); } },
+    /** Light touches Wisp: he fizzes away, the tape grinds to a halt, then spools back. */
     die(t = now()) {
-      puff(sfx, t, 0.24, 0.8, 'highpass', 900, 0.7, 5000);
-      const p = bend.offset; p.cancelScheduledValues(t); p.setValueAtTime(0, t); p.linearRampToValueAtTime(-1500, t + 0.75);
-      p.linearRampToValueAtTime(0, t + 1.15);
-      for (let i = 0; i < 7; i++) tick(sfx, t + 0.78 + i * 0.05, 0.45, i % 2);
+      noise(sfx, t, 0.2, 0.55, 'highpass', 2200, 0.7, 6500); chirp(t, 0.4, [820, 560, 300, 210], 0.42);
+      run(t, [[-3600, 0.7], [-3600, 0.12], [0, 0.3]]);
+      duck.gain.cancelScheduledValues(t); duck.gain.setValueAtTime(1, t); duck.gain.linearRampToValueAtTime(0.9, t + 0.5); duck.gain.linearRampToValueAtTime(0, t + 0.74); duck.gain.setValueAtTime(0, t + 0.84); duck.gain.linearRampToValueAtTime(1, t + 1.15);
+      noise(sfx, t + 0.82, 0.2, 0.32, 'bandpass', 900, 4, 4200, 0.05); click(t + 0.8, 0.5, 1800);
     },
-    rewind(t = now()) {
-      const p = bend.offset; p.cancelScheduledValues(t); p.setValueAtTime(0, t); p.linearRampToValueAtTime(700, t + 0.25); p.linearRampToValueAtTime(0, t + 0.6);
-      for (let i = 0; i < 10; i++) tick(sfx, t + i * 0.045, 0.5, i % 2);
-    },
-    leave(t = now()) { // through the door: a warm major ending
-      glide(music.gain, 0.12, t, 0.15);
-      [50, 57, 62, 66, 69, 74, 78, 81].forEach((m, i) => box(sfx, t + i * 0.09, m + 12, 0.11, false));
-      for (const m of [38, 50, 57, 66]) tone(sfx, t + 0.1, hz(m), 0.09, 3, { type: 'triangle', attack: 0.3, tuned: false });
-    },
-    stars(n, t = now()) { [74, 78, 86].slice(0, n).forEach((m, i) => box(sfx, t + 0.25 + i * 0.16, m + 12, 0.17, false)); glide(music.gain, 0.3, t + 2.2, 0.8); },
-    full(t = now()) { music.gain.cancelScheduledValues(t); glide(music.gain, 0.5, t, 0.3); },
+    rewind(t = now()) { run(t, [[1900, 0.25], [1900, 0.15], [0, 0.22]]); click(t, 0.8, 1700); noise(sfx, t + 0.03, 0.5, 0.5, 'bandpass', 1100, 5, 4600, 0.08); click(t + 0.6, 0.5, 1500); dip(t, 0.35, 0.5); },
+    leave(t = now()) { click(t, 0.6, 1300); for (let i = 0; i < 9; i++) osc(sfx, t + 0.08 + i * 0.045 + i * i * 0.003, 300 + i * 26, 0.13, 0.05, { type: 'sawtooth', tuned: false }); chirp(t + 0.3, 0.5, [600, 1000], 0.09); chirp(t + 0.42, 0.55, [700, 1300, 1150], 0.17); glide(music.gain, LEVEL * 0.4, t, 0.3); },
+    stars(n, t = now()) { for (let i = 0; i < n; i++) { const u = t + 0.25 + i * 0.17; thud(u, 0.3, 150 + i * 30); metal(u, 0.1, 2100 + i * 450, 0.35); } glide(music.gain, LEVEL * 0.8, t + 1.2, 0.5); },
+    full(t = now()) { music.gain.cancelScheduledValues(t); glide(music.gain, LEVEL, t, 0.2); },
   };
 }

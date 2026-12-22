@@ -69,16 +69,27 @@ export function buildRoom({ small, assets, renderer }) {
   const win = new THREE.Group();
   win.position.set(0, 9.7, 0.05);
   scene.add(win);
+  const storm = { t: { value: 0 }, flash: { value: 0 } };
   win.add(new THREE.Mesh(new THREE.CircleGeometry(1.15, 48), new THREE.ShaderMaterial({
+    uniforms: storm,
     vertexShader: 'varying vec2 p; void main(){ p = position.xy; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    fragmentShader: `varying vec2 p;
+    fragmentShader: `varying vec2 p; uniform float t, flash;
       float h(vec2 q){ return fract(sin(dot(q, vec2(127.1,311.7)))*43758.5); }
+      float n(vec2 q){ vec2 i=floor(q), f=fract(q); f*=f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+      float rain(vec2 q, float w, float s){ q.x += q.y*.12; float c=floor(q.x*w); float y=q.y*.55+t*s*(.8+.4*h(vec2(c,1.)))+h(vec2(c,7.))*9.;
+        return step(.55,h(vec2(c,floor(y))))*smoothstep(.5,.0,abs(fract(q.x*w)-.5)*1.6)*smoothstep(0.,.1,fract(y))*smoothstep(.42,.1,fract(y)); }
       void main(){
-        vec3 c = mix(vec3(.035,.035,.10), vec3(.10,.09,.22), smoothstep(1.,-1.,p.y));
-        vec2 g = p*9., id = floor(g); float s = h(id);
-        c += step(.86,s)*smoothstep(.16,.0,length(fract(g)-.5-(vec2(h(id+3.),h(id+7.))-.5)*.5))*vec3(.8,.85,1.);
-        float m = smoothstep(.27,.255,length(p-vec2(.42,.4))) * smoothstep(.24,.26,length(p-vec2(.54,.47)));
-        gl_FragColor = vec4(c + m*vec3(.95,.93,.85), 1.);
+        vec2 q = p; float d = 0.;                       // drops creeping down the glass bend what is behind them
+        for (float k=0.; k<2.; k++) { float w = 5.+k*4.; vec2 g = vec2(p.x*w+k*3.1, 0.); float c = floor(g.x), r = h(vec2(c,k));
+          float y = 1.3-fract(t*(.05+.09*r)+r*5.)*2.7; vec2 o = vec2((fract(g.x)-.5-.3*(r-.5))/w, p.y-y);
+          float b = smoothstep(.05,.02,length(o*vec2(1.,.75))); d = max(d,b); q -= o*b*4.; }
+        float cl = n(q*1.7+vec2(t*.05,0.))*.6+n(q*4.1+vec2(t*.09,2.))*.4;
+        vec3 c = mix(vec3(.05,.055,.13), vec3(.15,.15,.29), smoothstep(.3,.8,cl)*.8+.2*smoothstep(1.,-1.,q.y));
+        float md = length(q-vec2(.42,.4)), veil = smoothstep(.75,.35,cl);
+        c += vec3(.95,.93,.85)*smoothstep(.27,.25,md)*smoothstep(.22,.26,length(q-vec2(.54,.47)))*mix(.35,.9,veil) + vec3(.22,.24,.36)*exp(-md*2.6)*.8;
+        c += vec3(.55,.62,.95)*(rain(p,16.,2.6)*.20+rain(p*1.3+3.,24.,3.4)*.11) + d*vec3(.16,.18,.28);
+        c += flash*(.35+cl)*vec3(.75,.8,1.);
+        gl_FragColor = vec4(c, 1.);
       }`,
   })));
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.14, 12, 56), frameM);
@@ -257,5 +268,5 @@ export function buildRoom({ small, assets, renderer }) {
 
   arrows.ly = makeArrows(props, new THREE.Vector3(level.start.lx, 0, level.lampZ), 'y', 1.05);
 
-  return { scene, floor, props, faders, wall, side, lamp, cord, head, spot, spill, ambient, low, tall, glow, moonbeam, arrows, PIVOT, hot: { ...hot, ly: shadeMs[0] } };
+  return { scene, floor, props, faders, wall, side, lamp, cord, head, spot, spill, ambient, low, tall, glow, storm, moonbeam, arrows, PIVOT, hot: { ...hot, ly: shadeMs[0] } };
 }

@@ -40,8 +40,11 @@ Level 1 fully playable, **challenging** (a real "aha", not one obvious lever) an
 
 ## Sound
 - All sound is synthesised in code (`src/audio/`), no audio files. `tune.js` holds the notes, `engine.js` the instruments, `index.js` the browser side. The engine also runs in an `OfflineAudioContext`, which is how levels are measured.
-- One tune, two voices: a music box in 3D, plucked strings in 2D, crossfaded in time. The clock ticks the beat, lamp height sets brightness, each key adds a voice. Action sounds use the current chord.
-- Later levels: keep this idea, give each its own tune and instrument.
+- The first version, a slow music-box waltz with in-key action sounds, was rejected as boring, lullaby-like and hard to tell apart from the actions. Don't go back to it.
+- Music: a swung lo-fi loop at 92 BPM (electric piano, round bass, lazy drums, vinyl crackle, tape wobble) with a hook played by dusty piano in 3D and a whistling ghost in 2D. Busier drums in 2D; each key adds a layer; lamp height opens the electric piano.
+- Weather: rain, wind and random thunder; dull inside the wall. The window shows the same storm, and lightning comes just before its thunder.
+- Actions: dry, close and brighter than the music, never notes or music instruments: paper flicks, wood, metal, and Wisp's small chirps. The music dips briefly under them.
+- Later levels: keep a groove and a personality, with a different weather and lead sound each.
 
 ## Visual targets (the main focus)
 - Warm night attic: pale wall, deep plum shadows (#2a2238), lamp/exit glow (#f3c35c), movable objects vermilion (#e8553a) so players know what they can touch.
