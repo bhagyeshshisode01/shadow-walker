@@ -26,16 +26,35 @@ function frame(ms) {
 }
 requestAnimationFrame(frame);
 
-/** Resolves when the player presses Play. */
-export const played = new Promise((resolve) => play.addEventListener('click', () => {
+let onPlay = null, onExit = null, pending = false;
+/** `start` runs on Play (at once if it was already pressed), `stop` when the player comes back here. */
+export function connect(start, stop) { onPlay = start; onExit = stop; if (pending) { pending = false; start(); } }
+
+play.addEventListener('click', () => {
   if (!open) return;
   open = false;
   const b = play.getBoundingClientRect();
   home.style.setProperty('--ox', `${b.left + b.width / 2}px`); home.style.setProperty('--oy', `${b.top + b.height / 2}px`);
   home.classList.add('leave'); play.blur();
-  setTimeout(() => home.remove(), 800);
-  resolve();
-}, { once: true }));
+  setTimeout(() => { if (!open) home.hidden = true; }, 800);
+  if (!history.state?.game) history.pushState({ game: true }, ''); // so the browser's back button returns here
+  if (onPlay) onPlay(); else pending = true;
+});
+
+function show() {
+  if (open) return;
+  open = true; pending = false; aim = null;
+  home.hidden = false; home.getBoundingClientRect(); home.classList.remove('leave');
+  play.focus({ preventScroll: true, focusVisible: false });
+  requestAnimationFrame(frame);
+  onExit?.();
+}
+addEventListener('popstate', () => { if (!history.state?.game) show(); });
+/** Leave the game. Goes through the browser history, so back and exit never pile up. */
+export function exit() {
+  if (open) return;
+  if (history.state?.game) { history.back(); setTimeout(show, 400); } else show();
+}
 
 // The game itself is much bigger than this page, so it loads after it
 import('./main.js');

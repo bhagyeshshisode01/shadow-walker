@@ -68,6 +68,7 @@ Level 1 fully playable, **challenging** (a real "aha", not one obvious lever) an
 | Walk / jump (2D) | ←/→ or A/D, W or ↑ to jump | Left/right thumb zones, tap top half to jump |
 | Restart | R | Restart icon |
 | Sound on/off | M | Speaker icon |
+| Exit to title page | Esc or exit icon | Exit icon or the back button |
 
 ## Quality bar (required before calling anything done)
 Review the rendered game in a real browser at **desktop (1280×800) and phone (375×812)** widths, in **light and dark** OS colour scheme; fix layout, alignment, colour and performance issues first. Check that it actually plays: reachable solution, no stuck states, no sideways page scroll.

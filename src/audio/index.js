@@ -1,12 +1,12 @@
 // The browser side: start on the first touch, pause when hidden, mute button.
 import { createEngine } from './engine.js';
 
-let ctx = null, engine = null, muted = false;
+let ctx = null, engine = null, muted = false, resting = true; // resting: on the title page, where there is no sound
 const state = { wall: false, keys: 0, lamp: 0.9 };
 const last = {}, flashes = [];
 
 function start() {
-  if (muted) return;
+  if (muted || resting) return;
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
@@ -20,7 +20,7 @@ function start() {
 for (const e of ['pointerdown', 'pointerup', 'keydown']) addEventListener(e, start, true);
 document.addEventListener('visibilitychange', () => { if (!ctx) return; if (document.hidden) ctx.suspend(); else start(); });
 
-const live = () => engine && !muted && ctx.state === 'running';
+const live = () => engine && !muted && !resting && ctx.state === 'running';
 /** Play an action sound; `gap` stops one repeating every frame. */
 export function sfx(name, args = [], gap = 0) {
   if (!live() || ctx.currentTime - (last[name] ?? -9) < gap) return;
@@ -29,6 +29,7 @@ export function sfx(name, args = [], gap = 0) {
 export const setWall = (wall) => { if (wall !== state.wall) { state.wall = wall; engine?.mode(wall); } };
 export const setKeys = (n) => { state.keys = n; engine?.keys(n); };
 export const setLamp = (h) => { if (Math.abs(h - state.lamp) > 0.01) { state.lamp = h; engine?.lamp(h); } };
+export function rest(on) { resting = on; if (on) ctx?.suspend(); else start(); }
 export function toggleMute() {
   muted = !muted;
   if (muted) ctx?.suspend(); else start();

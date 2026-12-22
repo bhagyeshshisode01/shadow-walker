@@ -1,5 +1,5 @@
-import { played } from './home.js';
-import { guide, startGuide, pin } from './guide.js';
+import { connect, exit } from './home.js';
+import { guide, startGuide, closeGuide, pin } from './guide.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -12,7 +12,7 @@ import { buildRoom } from './view/room.js';
 import { loadAssets } from './view/assets.js';
 import { makeInk, makeDoor, makeKey, makeWisp, makeParticles, makeBeam } from './view/wallart.js';
 import { ui } from './ui.js';
-import { sfx, setWall, setKeys, setLamp, toggleMute, lightning } from './audio/index.js';
+import { sfx, setWall, setKeys, setLamp, toggleMute, lightning, rest } from './audio/index.js';
 
 const canvas = document.getElementById('scene');
 const small = matchMedia('(pointer: coarse)').matches || innerWidth < 700;
@@ -212,7 +212,9 @@ canvas.addEventListener('pointercancel', lift);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 addEventListener('keydown', (e) => {
-  if (paused || guide.on) return;                    // the title page and guide have their own buttons
+  if (atHome) return;
+  if (e.code === 'Escape') { exit(); return; }
+  if (guide.on) return;                      // the title page and guide have their own buttons
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (state === 'won') { if (e.code === 'KeyR') restart(); return; }
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
@@ -230,6 +232,7 @@ ui.restart.addEventListener('click', () => { restart(); ui.restart.blur(); });
 const mute = () => ui.muted(toggleMute());
 ui.sound.addEventListener('click', () => { mute(); ui.sound.blur(); });
 ui.again.addEventListener('click', restart);
+for (const b of ui.exits) b.addEventListener('click', () => { b.blur(); exit(); });
 
 /* ---- camera: interpolate framing, not position, so the swoop stays on the wall ---- */
 let camX = level.spawn.x, dpr = 1;
@@ -379,19 +382,20 @@ function stageGuide() {
 }
 
 /* ---- loop ---- */
-let taught2 = false, taught3 = false, paused = true; // paused: dev tests drive step() themselves
+let taught2 = false, taught3 = false, paused = false, atHome = true; // paused: dev tests drive step() themselves
 let last = performance.now(), T = 0, acc = 0, dprCap = small ? 1.75 : 1.6, slow = 0, frames = 0, spent = 0;
 function frame(ms) {
   const raw = (ms - last) / 1000, dt = clamp(raw, 0, 0.05);
   last = ms;
   // Lower the resolution, a step at a time, on a device that clearly can't keep up.
   // Only while focused: browsers slow down pages nobody is looking at.
-  if (raw < 0.6 && !paused && document.hasFocus()) { frames++; spent += raw; if (raw > 0.024) slow++; }
+  if (raw < 0.6 && !atHome && document.hasFocus()) { frames++; spent += raw; if (raw > 0.024) slow++; }
   if (frames >= 90 || (spent > 2 && frames >= 6)) {
     if (slow > frames * 0.6 && dprCap > 0.8) { dprCap = Math.max(0.8, Math.min(dpr, dprCap) - (spent / frames > 0.06 ? 0.6 : 0.3)); resize(dprCap); }
     frames = slow = spent = 0;
   }
-  if (!paused) step(dt);
+  // Behind the title page, only finish putting the room back in order
+  if (!paused && !(atHome && mode === '3d' && !rewind)) step(dt);
   requestAnimationFrame(frame);
 }
 function step(dt, draw = true) {
@@ -450,6 +454,9 @@ resize(dprCap);
 step(0.016); // compile everything behind the loading screen
 ui.loaded();
 requestAnimationFrame(frame);
-played.then(() => { paused = false; return startGuide(); }).then(() => { taught2 = taught3 = true; restart(); });
+connect(
+  () => { atHome = false; rest(false); startGuide().then(() => { taught2 = taught3 = true; restart(); }); },
+  () => { rest(true); closeGuide(); atHome = true; restart(); ui.hint(''); },
+);
 
 if (import.meta.env.DEV) window.__sw = { sfx, want, body, level, renderer, step, toScreen, toggle, restart, solo(on) { paused = on; }, get now() { return now; }, get mode() { return mode; }, get state() { return state; }, get got() { return got; }, get turns() { return turns; }, get secs() { return secs; }, get grip() { return grip; }, get dpr() { return dpr; }, get bolt() { return room.storm.flash.value; } };

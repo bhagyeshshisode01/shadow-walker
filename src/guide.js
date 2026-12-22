@@ -26,6 +26,8 @@ function show(i) {
   $('.ok').focus({ preventScroll: true });
 }
 const end = () => { show(-1); finish(); };
+/** Close without starting the game. */
+export const closeGuide = () => show(-1);
 $('.ok').addEventListener('click', () => (guide.step === FRAMES.length - 1 ? end() : show(guide.step + 1)));
 $('.skip').addEventListener('click', end);
 
