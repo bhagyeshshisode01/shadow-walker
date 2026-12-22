@@ -1,0 +1,62 @@
+# Shadow Walker — build brief (Session 1: vertical slice)
+
+Concept page (look, levels, art notes): https://claude.ai/artifact/6nACame1XyEQhjTDeygec6
+
+## What it is
+A short browser puzzle game for **oddbloop** (theoddbloop.in, a portfolio of small web games and tools).
+The hero, **Wisp**, is a shadow-puppet creature living on an attic wall. The player arranges a lamp and furniture in **3D**, then presses one button to switch to **2D** and run/jump across the **shadows** those objects cast on the wall. Shadows are the only solid ground.
+
+Full game: 4 levels, each solvable in under ~1 minute once the trick is found. **This session builds Level 1 only, at final quality.**
+
+## Session 1 goal
+Level 1 fully playable, **challenging** (a real "aha", not one obvious lever) and **visually polished**. Gate: it must be both fun and beautiful before we build more levels.
+
+## Tech
+- Vite + plain JavaScript (ES modules) + Three.js (current stable) + Three.js post-processing (EffectComposer, bloom).
+- No backend, no stored data. One static build.
+- Vite `base: './'` so the build works when served under a sub-path.
+- Target 60 fps on a mid-range phone; keep total download small (no huge models; prefer primitives + small CC0 assets).
+
+## Core mechanics
+- **3D mode (arrange):** drag the lamp along its rail; drag/slide marked objects; (later levels: rotate). Shadows update live.
+- **Switch:** Space on desktop, a big pill button bottom-centre on phones. ~1 s animated transition: camera swoops flat onto the wall; furniture fades out; shadows "set" into ink.
+- **2D mode (walk):** run left/right, jump. Collision shapes = shadow outlines computed analytically, not from pixels: project each object corner from the light onto the wall plane z=0 (`p = L + t·(v − L)`, `t = L.z / (L.z − v.z)`), take the 2D outline. Objects are boxes/cylinders.
+- **Light hurts Wisp:** Wisp must stay in shadow. Lit wall is passable only by a short jump (~0.4 s grace); longer exposure = Wisp dissolves and the level resets to the last 2D entry.
+- **Limited 3D moves:** each level has a move budget; star rating (1–3) from moves used and time.
+- Restart: R / restart icon.
+
+## Level 1 — "The Book Bridge" (with a trade-off)
+- Two cabinet shadows with a gap between; the exit (glowing doorway) sits above the right cabinet.
+- A book on a stand between them casts a small shadow.
+- Moving the lamp closer widens the book's shadow into a bridge **but** also enlarges a cat ornament's shadow so it covers the exit.
+- Solution requires two adjustments: bring the lamp closer **and** slide the book (or the cat) sideways so the bridge forms without blocking the exit.
+- Move budget: 3. Three stars for solving in 2 moves.
+
+## Visual targets (the main focus)
+- Warm night attic: pale wall, deep plum shadows (#2a2238), lamp/exit glow (#f3c35c), movable objects vermilion (#e8553a) so players know what they can touch.
+- Soft real-time shadows in 3D (PCF soft / VSM), crisp shadow edges in 2D.
+- Lamp: bloom glow, visible light beam with floating dust particles, subtle warm flicker; lamp sways slightly on its cord.
+- Props: better than plain boxes — rounded/bevelled furniture, wood texture, a few CC0 assets (Poly Haven, Kenney, Quaternius) if small.
+- The switch is a moment: camera ease, shadows turn into animated ink with softly moving edges; reverse on the way back.
+- Wisp: squash-and-stretch on jump/land, reactive ears, faint ink trail, dissolves at the edges when touching light.
+- UI: level name top-left, timer top-right, mode pill bottom-centre, move counter; springy micro-interactions. Minimal text.
+
+## Controls
+| Action | Desktop | Phone |
+|---|---|---|
+| Switch 3D ⇄ 2D | Space | Pill button |
+| Move lamp / object | Drag | Drag |
+| Walk / jump (2D) | ←/→ or A/D, W or ↑ to jump | Left/right thumb zones, tap top half to jump |
+| Restart | R | Restart icon |
+
+## Quality bar (required before calling anything done)
+Review the rendered game in a real browser at **desktop (1280×800) and phone (375×812)** widths, in **light and dark** OS colour scheme; fix layout, alignment, colour and performance issues first. Check that it actually plays: reachable solution, no stuck states, no sideways page scroll.
+
+## Deploy (end of Session 3, not now)
+- New GitHub repo `shadow-walker`, deployed on Vercel as its own project.
+- Add to the `oddbloop` repo's `vercel.json` rewrites: `/shadow-walker` and `/shadow-walker/:path*` → the shadow-walker Vercel URL. Add a card on the oddbloop homepage with its own look.
+- Optional later: a "tries so far" counter using the existing feel-a-minute API pattern (fixed-size storage only).
+
+## Later sessions
+- Session 2: Level 2 "Ladder Turn" (rotation makes a ramp too steep; lower the lamp to flatten it) and Level 3 "Swinging Lamp" (lamp swings in 2D; time the crossing). Phone controls polish, star ratings.
+- Session 3: Level 4 "Plato's Exit" (combine two objects' shadows into a doorway plus steps), end screen ("One object can cast endless different shadows. You only ever saw the wall."), sound, performance pass, deploy.
