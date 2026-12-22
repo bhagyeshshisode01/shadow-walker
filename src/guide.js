@@ -5,7 +5,7 @@ const el = document.getElementById('guide'), $ = (s) => el.querySelector(s);
 const touch = matchMedia('(pointer: coarse)').matches;
 export const FRAMES = [
   { mode: '3d', title: 'Arrange the room', text: 'Drag the red lamp and the red tables. Their shadows move across the wall.', ok: 'OK' },
-  { mode: '2d', title: 'Walk the shadows', text: `Press Walk and Wisp can run on the shadows. ${touch ? 'Hold a side to walk, tap the top half to jump.' : 'Arrow keys to walk, up to jump.'} Light burns him, so cross it in quick jumps.`, ok: 'OK' },
+  { mode: '2d', title: 'Walk the shadows', text: `Press Walk and Wisp can run on the shadows. ${touch ? 'Hold an arrow to walk and tap Jump.' : 'Arrow keys to walk, up to jump.'} Light burns him, so cross it in quick jumps.`, ok: 'OK' },
   { mode: '3d', title: 'Ride to the door', text: 'Press Arrange again: Wisp stays put and rides the shadow under him. Collect both keys, then reach the door.', ok: 'Start' },
 ];
 

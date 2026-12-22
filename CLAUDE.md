@@ -65,7 +65,7 @@ Level 1 fully playable, **challenging** (a real "aha", not one obvious lever) an
 |---|---|---|
 | Switch 3D ⇄ 2D | Space | Pill button |
 | Move lamp / object | Drag | Drag |
-| Walk / jump (2D) | ←/→ or A/D, W or ↑ to jump | Left/right thumb zones, tap top half to jump |
+| Walk / jump (2D) | ←/→ or A/D, W or ↑ to jump | Arrows under the left thumb, Jump button under the right (tapping the top half also jumps) |
 | Restart | R | Restart icon |
 | Sound on/off | M | Speaker icon |
 | Exit to title page | Esc or exit icon | Exit icon or the back button |

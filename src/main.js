@@ -191,8 +191,8 @@ canvas.addEventListener('pointerdown', (e) => {
     capture(e); canvas.classList.add('grabbing'); sfx('grab');
   } else if (mode === '2d') {
     if (e.pointerType === 'mouse') return;
-    if (e.clientY < innerHeight / 2) jumpQueued = true;
-    else fingers.set(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1);
+    const c = ui.control(e.clientX, e.clientY);
+    if (c === 'jump') { jumpQueued = true; ui.tapJump(); } else fingers.set(e.pointerId, c);
     capture(e);
   }
 });
@@ -200,7 +200,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (drag && e.pointerId === drag.pointer) {
     const p = axisAt(drag.id, e.clientX, e.clientY);
     if (p !== null) want[drag.id] = clamp(drag.from + (p - drag.p0) * drag.gain, ...level.range[drag.id]);
-  } else if (fingers.has(e.pointerId)) fingers.set(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1);
+  } else if (fingers.has(e.pointerId)) { const c = ui.control(e.clientX, innerHeight); fingers.set(e.pointerId, c === 'jump' ? 1 : c); }
   else if (e.pointerType === 'mouse') {
     hover = mode === '3d' ? pick(e.clientX, e.clientY) : null;
     canvas.classList.toggle('can-grab', !!hover);
@@ -406,7 +406,7 @@ function step(dt, draw = true) {
   const rate = dt / (calm ? 0.3 : 1.05);
   if (mode === 'to2d' && (k = Math.min(1, k + rate)) === 1) {
     mode = '2d'; canvas.classList.remove('can-grab'); hover = null;
-    if (!taught2) { taught2 = true; ui.hint(matchMedia('(pointer: coarse)').matches ? 'Hold a side to walk, tap up top to jump' : 'Arrow keys to walk, up to jump', 5); }
+    if (!taught2) { taught2 = true; ui.hint(matchMedia('(pointer: coarse)').matches ? 'Hold an arrow to walk, tap Jump' : 'Arrow keys to walk, up to jump', 5); }
   }
   if (mode === 'to3d' && (k = Math.max(0, k - rate)) === 0) {
     mode = '3d';
