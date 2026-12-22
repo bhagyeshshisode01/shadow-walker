@@ -10,7 +10,7 @@ export const level = {
   par: 2,            // moves for three stars
   parTime: 60,       // seconds for two stars when over par
   start: { lamp: 10, book: -1.2, cat: 4.6 },
-  range: { lamp: [4.6, 10], book: [-1.6, 1.6], cat: [4.1, 4.8] },
+  range: { lamp: [4.6, 10], book: [-1.6, 1.6], cat: [4.4, 4.9] },
   spawn: { x: -7.6, y: TOP },
   door: { x: 7.6, w: 0.9, h: 1.7, y: TOP },
   bounds: [-9.6, 9.6],
